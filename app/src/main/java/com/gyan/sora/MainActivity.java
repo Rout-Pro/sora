@@ -47,6 +47,12 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.database.Cursor;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.CancellationSignal;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.MotionEvent;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -104,6 +110,7 @@ public class MainActivity extends Activity {
 
     static class Tab {
         WebView web; String title = "Home", url = null; boolean incognito, home = true;
+        long lastActive = System.currentTimeMillis(); boolean hibernated; Bundle state; Bitmap thumb;
         Tab(boolean inc) { incognito = inc; }
     }
 
@@ -118,7 +125,12 @@ public class MainActivity extends Activity {
     ScrollView tabGridScroll;
     final List<Tab> tabs = new ArrayList<>();
     int active = 0;
-    long blockedTotal = 0;
+    long blockedTotal = 0, savedBytes = 0;
+    static MainActivity instance;
+    final Handler handler = new Handler(Looper.getMainLooper());
+    boolean bgAudio = false;
+    PermissionRequest pendingPerm;
+    ScrollView readerScroll;
     View customView; WebChromeClient.CustomViewCallback customCb;
     ValueCallback<Uri[]> fileCb;
 
@@ -168,7 +180,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("sora", MODE_PRIVATE);
-        blockedTotal = prefs.getLong("blocked", 0);
+        blockedTotal = prefs.getLong("blocked", 0); savedBytes = prefs.getLong("savedBytes", 0); instance = this; scheduleHibernation();
         buildUi();
         Tab t = new Tab(false); tabs.add(t); attachTab(t);
         Intent in = getIntent();
@@ -208,6 +220,7 @@ public class MainActivity extends Activity {
         go.setOnClickListener(v -> { String q = input.getText().toString().trim(); if (!q.isEmpty()) loadIn(cur(), smartUrl(q)); });
         go.setOnLongClickListener(v -> { input.setText(""); return true; });
         row.addView(go);
+        attachSwipe(row);
         input.setOnEditorActionListener((v, id, ev) -> {
             String q = input.getText().toString().trim();
             if (!q.isEmpty()) loadIn(cur(), smartUrl(q));
@@ -217,12 +230,12 @@ public class MainActivity extends Activity {
     }
 
     void buildUi() {
-        root = new FrameLayout(this); root.setBackgroundColor(0xFF05070B);
+        root = new FrameLayout(this); root.setBackgroundColor(0xFF0A0A0F);
         wallpaper = new ImageView(this); wallpaper.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(wallpaper, new FrameLayout.LayoutParams(-1, -1));
         dimView = new View(this); dimView.setBackgroundColor(Color.BLACK);
         root.addView(dimView, new FrameLayout.LayoutParams(-1, -1));
-        webBox = new FrameLayout(this); webBox.setBackgroundColor(0xFF05070B);
+        webBox = new FrameLayout(this); webBox.setBackgroundColor(0xFF0A0A0F);
         root.addView(webBox, new FrameLayout.LayoutParams(-1, -1));
 
         // Home
@@ -241,26 +254,29 @@ public class MainActivity extends Activity {
         homeInput = searchField("Search or type URL");
         shieldHome = new TextView(this);
         LinearLayout hp = searchPill(homeInput, shieldHome);
-        homeLayout.addView(hp, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+// search pill added lower (one-handed lower third)
         LinearLayout modes = new LinearLayout(this);
         modes.setOrientation(LinearLayout.HORIZONTAL); modes.setGravity(Gravity.CENTER);
         modes.setPadding(0, dp(18), 0, dp(22));
         TextView ai = pillBtn("✦  AI Mode", 0xCC12351F, GREEN);
         ai.setOnClickListener(v -> aiMode());
         TextView inc = pillBtn("◐  Incognito", 0xB31A222C, INK);
-        inc.setOnClickListener(v -> { newTab(true); toast("Incognito tab — no history saved"); });
+        inc.setOnClickListener(v -> gate(() -> { newTab(true); toast("Incognito tab — no history saved"); }));
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         mp.setMargins(dp(6), 0, dp(6), 0);
         modes.addView(ai, mp); modes.addView(inc, mp);
-        homeLayout.addView(modes, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+// modes added lower
         HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(false);
         shortcutsRow = new LinearLayout(this); shortcutsRow.setOrientation(LinearLayout.HORIZONTAL);
         shortcutsRow.setBackground(glass(28, 0x99141B24, 0x33FFFFFF));
         shortcutsRow.setPadding(dp(10), dp(10), dp(10), dp(10));
         hs.addView(shortcutsRow);
-        homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         View spacer = new View(this);
         homeLayout.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
+        // One-handed lower third: AI/Incognito then search pill near thumb
+        homeLayout.addView(modes, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        homeLayout.addView(hp, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         statusPill = tv("", 13, GREEN, true); statusPill.setGravity(Gravity.CENTER);
         statusPill.setBackground(glass(24, 0xCC0E2417, 0x552EE66B));
         statusPill.setPadding(dp(16), dp(9), dp(16), dp(9));
@@ -271,7 +287,7 @@ public class MainActivity extends Activity {
         // Top address bar (browsing)
         topBar = new LinearLayout(this); topBar.setOrientation(LinearLayout.VERTICAL);
         topBar.setPadding(dp(12), dp(36), dp(12), dp(6));
-        topBar.setBackgroundColor(0xF205070B);
+        topBar.setBackgroundColor(0xF20A0A0F);
         urlInput = searchField("Search or type URL");
         shieldTop = new TextView(this);
         topBar.addView(searchPill(urlInput, shieldTop),
@@ -308,7 +324,7 @@ public class MainActivity extends Activity {
         root.addView(bottomNav, bp);
 
         tabGridScroll = new ScrollView(this);
-        tabGridScroll.setBackgroundColor(0xFA05070B); tabGridScroll.setVisibility(View.GONE);
+        tabGridScroll.setBackgroundColor(0xFA0A0A0F); tabGridScroll.setVisibility(View.GONE);
         root.addView(tabGridScroll, new FrameLayout.LayoutParams(-1, -1));
 
         fullBox = new FrameLayout(this); fullBox.setBackgroundColor(Color.BLACK);
@@ -331,7 +347,9 @@ public class MainActivity extends Activity {
 
     void refresh() {
         Tab t = cur();
-        for (Tab x : tabs) x.web.setVisibility(x == t && !t.home ? View.VISIBLE : View.GONE);
+        t.lastActive = System.currentTimeMillis();
+        if (t.hibernated) wakeTab(t);
+        for (Tab x : tabs) if (x.web != null) x.web.setVisibility(x == t && !t.home ? View.VISIBLE : View.GONE);
         homeLayout.setVisibility(t.home ? View.VISIBLE : View.GONE);
         topBar.setVisibility(t.home ? View.GONE : View.VISIBLE);
         wallpaper.setVisibility(t.home ? View.VISIBLE : View.GONE);
@@ -346,9 +364,8 @@ public class MainActivity extends Activity {
         String s = "🛡 " + blockedTotal;
         if (shieldHome != null) shieldHome.setText(s);
         if (shieldTop != null) shieldTop.setText(s);
-        if (statusPill != null) statusPill.setText(adblockOn()
-            ? "Ad Blocker Active • " + blockedTotal + " Ads Blocked"
-            : "Ad Blocker Off • " + blockedTotal + " Ads Blocked");
+        if (statusPill != null) statusPill.setText((adblockOn() ? "Ad Blocker Active" : "Ad Blocker Off")
+            + " • " + blockedTotal + " blocked • ~" + String.format(Locale.US, "%.1f", savedBytes / 1048576.0) + " MB saved");
     }
 
     Tab newTab(boolean incognito) {
@@ -358,9 +375,12 @@ public class MainActivity extends Activity {
     }
     void closeTab(int i) {
         Tab t = tabs.get(i);
-        webBox.removeView(t.web);
-        if (t.incognito) { t.web.clearCache(true); t.web.clearHistory(); t.web.clearFormData(); }
-        t.web.destroy();
+        if (t.web != null) {
+            webBox.removeView(t.web);
+            if (t.incognito) { t.web.clearCache(true); t.web.clearHistory(); t.web.clearFormData(); }
+            t.web.stopLoading(); t.web.setWebViewClient(null); t.web.setWebChromeClient(null);
+            t.web.removeAllViews(); t.web.destroy(); t.web = null;
+        }
         tabs.remove(i);
         if (tabs.isEmpty()) { Tab n = new Tab(false); tabs.add(n); attachTab(n); active = 0; }
         else active = Math.min(active, tabs.size() - 1);
@@ -393,6 +413,15 @@ public class MainActivity extends Activity {
         w.setWebViewClient(new SoraClient(t));
         w.setWebChromeClient(new SoraChrome(t));
         w.setDownloadListener((url, ua, cd, mime, len) -> download(url, ua, cd, mime, t));
+        final float[] pullY = {0};
+        w.setOnTouchListener((v, ev) -> {
+            if (ev.getAction() == MotionEvent.ACTION_DOWN) pullY[0] = ev.getY();
+            else if (ev.getAction() == MotionEvent.ACTION_UP && w.getScrollY() == 0
+                    && ev.getY() - pullY[0] > dp(110) && !t.home) {
+                toast("Refreshing"); w.reload();
+            }
+            return false;
+        });
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
         lp.setMargins(0, dp(96), 0, dp(86));
         webBox.addView(w, lp);
@@ -405,9 +434,11 @@ public class MainActivity extends Activity {
             m.invoke(w.getSettings(), on ? 2 : 0); // FORCE_DARK_ON / OFF
         } catch (Exception ignored) {}
         if (on) w.evaluateJavascript(
-            "var s=document.getElementById('sora-dark');if(!s){s=document.createElement('style');s.id='sora-dark';"
-            + "s.textContent='html{filter:invert(0.92) hue-rotate(180deg);background:#111}img,video,canvas{filter:invert(1) hue-rotate(180deg)}';"
-            + "document.documentElement.appendChild(s)}", null);
+            "(function(){var bg=getComputedStyle(document.body||document.documentElement).backgroundColor;"
+            + "var m=bg.match(/\\d+/g);var lum=m?(0.2126*m[0]+0.7152*m[1]+0.0722*m[2]):255;"
+            + "if(lum<70)return;var s=document.getElementById('sora-dark');if(!s){s=document.createElement('style');s.id='sora-dark';"
+            + "s.textContent='html{filter:invert(0.92) hue-rotate(180deg);background:#0A0A0F}img,video,canvas{filter:invert(1) hue-rotate(180deg)}';"
+            + "document.documentElement.appendChild(s)}})()", null);
     }
     String smartUrl(String q) {
         q = q.trim();
@@ -425,6 +456,7 @@ public class MainActivity extends Activity {
     }
     void loadIn(Tab t, String url) {
         hideKb();
+        if (t.hibernated || t.web == null) wakeTab(t);
         t.home = false; t.url = url; t.title = hostOf(url);
         active = tabs.indexOf(t);
         t.web.loadUrl(url);
@@ -439,8 +471,8 @@ public class MainActivity extends Activity {
             String pageHost = hostOf(tab.url == null ? "" : tab.url);
             if (whitelist().contains(pageHost)) return null;
             if (isAdHost(host)) {
-                blockedTotal++;
-                prefs.edit().putLong("blocked", blockedTotal).apply();
+                blockedTotal++; savedBytes += 45000;
+                prefs.edit().putLong("blocked", blockedTotal).putLong("savedBytes", savedBytes).apply();
                 runOnUiThread(() -> updateShield());
                 return new WebResourceResponse("text/plain", "utf-8",
                     new ByteArrayInputStream(new byte[0]));
@@ -451,7 +483,7 @@ public class MainActivity extends Activity {
             String url = req.getUrl() == null ? "" : req.getUrl().toString();
             String host = req.getUrl() == null ? "" : req.getUrl().getHost();
             if (adblockOn() && isAdHost(host) && !whitelist().contains(hostOf(tab.url == null ? "" : tab.url))) {
-                blockedTotal++; prefs.edit().putLong("blocked", blockedTotal).apply(); updateShield();
+                blockedTotal++; savedBytes += 45000; prefs.edit().putLong("blocked", blockedTotal).putLong("savedBytes", savedBytes).apply(); updateShield();
                 return true; // popup / redirect ad blocked
             }
             if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("about:")) return false;
@@ -508,7 +540,20 @@ public class MainActivity extends Activity {
             if (customCb != null) customCb.onCustomViewHidden();
             customView = null; customCb = null;
         }
-        @Override public void onPermissionRequest(PermissionRequest req) { req.deny(); }
+        @Override public void onPermissionRequest(PermissionRequest req) {
+            // WebRTC: grant mic/camera only with Android runtime permission
+            java.util.List<String> need = new java.util.ArrayList<>();
+            for (String r : req.getResources()) {
+                if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)
+                    && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    need.add(android.Manifest.permission.RECORD_AUDIO);
+                if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)
+                    && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                    need.add(android.Manifest.permission.CAMERA);
+            }
+            if (need.isEmpty()) req.grant(req.getResources());
+            else { pendingPerm = req; requestPermissions(need.toArray(new String[0]), 45); }
+        }
         @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
             cb.invoke(origin, false, false);
         }
@@ -532,7 +577,9 @@ public class MainActivity extends Activity {
             if (mime != null) r.setMimeType(mime);
             r.allowScanningByMediaScanner();
             DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            dm.enqueue(r);
+            long id = dm.enqueue(r);
+            String ids = prefs.getString("dlIds", "");
+            prefs.edit().putString("dlIds", id + "," + ids).apply();
             toast("Downloading " + name);
         } catch (Exception e) { toast("Download failed: " + e.getMessage()); }
     }
@@ -544,7 +591,7 @@ public class MainActivity extends Activity {
             (adblockOn() ? "✓ " : "") + "Ad blocker " + (adblockOn() ? "ON" : "OFF") + " — tap to toggle",
             host.isEmpty() ? "Per-site toggle (open a site first)"
                 : (white ? "✓ Ads allowed on " + host + " — tap to block" : "Block ads on " + host + " — tap to allow"),
-            "Total blocked: " + blockedTotal,
+            "Total blocked: " + blockedTotal + " • ~" + String.format(Locale.US, "%.1f", savedBytes / 1048576.0) + " MB saved (est.)",
             "Reset counter"};
         new AlertDialog.Builder(this).setTitle("🛡 Ad-Block Shield")
             .setItems(items, (d, w) -> {
@@ -557,7 +604,7 @@ public class MainActivity extends Activity {
                     prefs.edit().putString("whitelist", sb.toString()).apply();
                     toast(white ? "Blocking ads on " + host : "Ads allowed on " + host);
                     cur().web.reload();
-                } else if (w == 3) { blockedTotal = 0; prefs.edit().putLong("blocked", 0).apply(); updateShield(); }
+                } else if (w == 3) { blockedTotal = 0; savedBytes = 0; prefs.edit().putLong("blocked", 0).putLong("savedBytes", 0).apply(); updateShield(); }
             }).show();
     }
 
@@ -676,7 +723,7 @@ public class MainActivity extends Activity {
         TextView nt = pillBtn("+ New tab", 0xCC12351F, GREEN);
         nt.setOnClickListener(v -> { tabGridScroll.setVisibility(View.GONE); newTab(false); });
         TextView ni = pillBtn("◐ Incognito", 0xB31A222C, INK);
-        ni.setOnClickListener(v -> { tabGridScroll.setVisibility(View.GONE); newTab(true); });
+        ni.setOnClickListener(v -> gate(() -> { tabGridScroll.setVisibility(View.GONE); newTab(true); }));
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         ap.setMargins(dp(5), 0, dp(5), 0);
         actions.addView(nt, ap); actions.addView(ni, ap);
@@ -711,6 +758,12 @@ public class MainActivity extends Activity {
             x.setOnClickListener(v -> { closeTab(idx); showTabs(); });
             top.addView(x);
             card.addView(top);
+            if (t.thumb != null) {
+                ImageView iv = new ImageView(this); iv.setImageBitmap(t.thumb);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                card.addView(iv, new LinearLayout.LayoutParams(-1, dp(90)));
+            }
+            if (t.hibernated) card.addView(tv("💤 Hibernated — tap to wake", 12, MUTED, false));
             TextView title = tv(t.home ? "Home" : t.title, 16, INK, true);
             title.setMaxLines(2); title.setPadding(0, dp(8), 0, dp(4));
             card.addView(title);
@@ -801,24 +854,23 @@ public class MainActivity extends Activity {
             "🔎  Find in page",
             (prefs.getBoolean("desktop", false) ? "✓ " : "") + "🖥  Desktop site",
             (prefs.getBoolean("forcedark", false) ? "✓ " : "") + "🌙  Force dark mode",
-            "🖼  Wallpaper & blur", "⚙  Settings", "↗  Share page", "↻  Reload"};
+            "🖼  Wallpaper & blur", "⚙  Settings", "↗  Share page", "↻  Reload",
+            "📖  Reader mode (OLED)",
+            (bgAudio ? "✓ " : "") + "🎧  Background audio"};
         new AlertDialog.Builder(this).setTitle("Sora").setItems(items, (d, w) -> {
             switch (w) {
                 case 0: newTab(false); break;
-                case 1: newTab(true); break;
+                case 1: gate(() -> newTab(true)); break;
                 case 2: aiMode(); break;
                 case 3: toggleBookmark(); break;
                 case 4: listDialog("Bookmarks", "bookmarks", true); break;
                 case 5: listDialog("History", "history", true); break;
-                case 6:
-                    try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); }
-                    catch (Exception e) { toast("Downloads app not found"); }
-                    break;
+                case 6: gate(this::downloadsDialog); break;
                 case 7: findInPage(); break;
                 case 8: {
                     boolean on = !prefs.getBoolean("desktop", false);
                     prefs.edit().putBoolean("desktop", on).apply();
-                    for (Tab x : tabs) x.web.getSettings().setUserAgentString(on ? DESKTOP_UA : null);
+                    for (Tab x : tabs) if (x.web != null) x.web.getSettings().setUserAgentString(on ? DESKTOP_UA : null);
                     if (!cur().home) cur().web.reload();
                     toast("Desktop site " + (on ? "on" : "off"));
                     break;
@@ -826,7 +878,7 @@ public class MainActivity extends Activity {
                 case 9: {
                     boolean on = !prefs.getBoolean("forcedark", false);
                     prefs.edit().putBoolean("forcedark", on).apply();
-                    for (Tab x : tabs) applyForceDark(x.web);
+                    for (Tab x : tabs) if (x.web != null) applyForceDark(x.web);
                     if (!cur().home) cur().web.reload();
                     toast("Force dark " + (on ? "on" : "off"));
                     break;
@@ -840,7 +892,9 @@ public class MainActivity extends Activity {
                         startActivity(Intent.createChooser(sh, "Share"));
                     } else toast("Open a site first");
                     break;
-                case 13: if (!cur().home) cur().web.reload(); break;
+                case 13: if (!cur().home && cur().web != null) cur().web.reload(); break;
+                case 14: readerMode(); break;
+                case 15: toggleBgAudio(); break;
             }
         }).show();
     }
@@ -851,7 +905,9 @@ public class MainActivity extends Activity {
             (eng.equals("ddg") ? "✓ " : "") + "Search: DuckDuckGo",
             (eng.equals("brave") ? "✓ " : "") + "Search: Brave",
             (adblockOn() ? "✓ " : "") + "Ad blocker",
-            "Clear history", "Clear cache & cookies", "About Sora"};
+            "Clear history", "Clear cache & cookies",
+            (prefs.getBoolean("biolock", false) ? "✓ " : "") + "Biometric lock (incognito & downloads)",
+            "About Sora"};
         new AlertDialog.Builder(this).setTitle("Settings").setItems(items, (d, w) -> {
             if (w == 0) prefs.edit().putString("engine", "google").apply();
             else if (w == 1) prefs.edit().putString("engine", "ddg").apply();
@@ -859,9 +915,12 @@ public class MainActivity extends Activity {
             else if (w == 3) { prefs.edit().putBoolean("adblock", !adblockOn()).apply(); updateShield(); }
             else if (w == 4) { prefs.edit().remove("history").apply(); toast("History cleared"); }
             else if (w == 5) {
-                for (Tab x : tabs) { x.web.clearCache(true); x.web.clearHistory(); x.web.clearFormData(); }
+                for (Tab x : tabs) if (x.web != null) { x.web.clearCache(true); x.web.clearHistory(); x.web.clearFormData(); }
                 CookieManager.getInstance().removeAllCookies(null);
                 toast("Cache & cookies cleared");
+            } else if (w == 6) {
+                prefs.edit().putBoolean("biolock", !prefs.getBoolean("biolock", false)).apply();
+                toast("Biometric lock " + (prefs.getBoolean("biolock", false) ? "on" : "off"));
             } else new AlertDialog.Builder(this).setTitle("Sora Browser")
                 .setMessage("Fast, lightweight browser by Gyan.\n\nReal network ad-blocker, multi-tab, incognito, downloads, AI Mode (web AI chat), bookmarks and history.\n\nVersion 1.0.0")
                 .setPositiveButton("OK", null).show();
@@ -960,18 +1019,206 @@ public class MainActivity extends Activity {
         return super.onKeyDown(code, ev);
     }
     @Override protected void onPause() {
-        for (Tab t : tabs) t.web.onPause();
+        if (!bgAudio) for (Tab t : tabs) if (t.web != null) t.web.onPause();
         super.onPause();
     }
     @Override protected void onResume() {
         super.onResume();
-        for (Tab t : tabs) t.web.onResume();
+        for (Tab t : tabs) if (t.web != null) t.web.onResume();
+    }
+    @Override public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req == 45 && pendingPerm != null) {
+            boolean ok = res.length > 0;
+            for (int r : res) if (r != android.content.pm.PackageManager.PERMISSION_GRANTED) ok = false;
+            if (ok) pendingPerm.grant(pendingPerm.getResources()); else pendingPerm.deny();
+            pendingPerm = null;
+        }
     }
     @Override protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (bgAudio) stopService(new Intent(this, MediaService.class));
         for (Tab t : tabs) {
+            if (t.web == null) continue;
             if (t.incognito) { t.web.clearCache(true); t.web.clearHistory(); t.web.clearFormData(); }
-            t.web.destroy();
+            t.web.stopLoading(); t.web.setWebViewClient(null); t.web.setWebChromeClient(null);
+            webBox.removeView(t.web); t.web.removeAllViews(); t.web.destroy(); t.web = null;
         }
+        if (instance == this) instance = null;
         super.onDestroy();
+    }
+
+    void attachSwipe(View v) {
+        final float[] d = new float[2];
+        v.setOnTouchListener((view, ev) -> {
+            if (ev.getAction() == MotionEvent.ACTION_DOWN) { d[0] = ev.getX(); d[1] = ev.getY(); }
+            else if (ev.getAction() == MotionEvent.ACTION_UP) {
+                float dx = ev.getX() - d[0], dy = ev.getY() - d[1];
+                if (dy < -dp(60) && Math.abs(dy) > Math.abs(dx)) { showTabs(); return true; }
+                if (Math.abs(dx) > dp(70) && tabs.size() > 1) {
+                    active = (active + (dx < 0 ? 1 : tabs.size() - 1)) % tabs.size();
+                    refresh(); toast("Tab " + (active + 1) + "/" + tabs.size());
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
+    void scheduleHibernation() {
+        handler.postDelayed(new Runnable() {
+            public void run() {
+                long now = System.currentTimeMillis();
+                for (int i = 0; i < tabs.size(); i++) {
+                    Tab t = tabs.get(i);
+                    if (i != active && !t.hibernated && t.web != null && !t.home
+                            && now - t.lastActive > 10 * 60 * 1000L) hibernate(t);
+                }
+                handler.postDelayed(this, 60 * 1000L);
+            }
+        }, 60 * 1000L);
+    }
+    void hibernate(Tab t) {
+        try {
+            Bitmap bm = Bitmap.createBitmap(360, 640, Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas c = new android.graphics.Canvas(bm);
+            c.scale(360f / Math.max(1, t.web.getWidth()), 640f / Math.max(1, t.web.getHeight()));
+            t.web.draw(c);
+            t.thumb = Bitmap.createScaledBitmap(bm, 180, 320, true);
+        } catch (Exception ignored) {}
+        t.state = new Bundle();
+        try { t.web.saveState(t.state); } catch (Exception ignored) {}
+        webBox.removeView(t.web);
+        t.web.stopLoading(); t.web.setWebViewClient(null); t.web.setWebChromeClient(null);
+        t.web.removeAllViews(); t.web.destroy(); t.web = null;
+        t.hibernated = true;
+    }
+    void wakeTab(Tab t) {
+        t.hibernated = false;
+        if (t.web == null) attachTab(t);
+        if (t.state != null) {
+            try { t.web.restoreState(t.state); } catch (Exception ignored) {}
+            t.state = null;
+        } else if (!t.home && t.url != null) t.web.loadUrl(t.url);
+    }
+    void gate(Runnable action) {
+        if (!prefs.getBoolean("biolock", false) || Build.VERSION.SDK_INT < 28) { action.run(); return; }
+        try {
+            BiometricPrompt.Builder b = new BiometricPrompt.Builder(this)
+                .setTitle("Sora lock").setSubtitle("Confirm to continue");
+            if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(
+                android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
+                | android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+            else b.setNegativeButton("Cancel", getMainExecutor(), (d, w) -> {});
+            b.build().authenticate(new CancellationSignal(), getMainExecutor(),
+                new BiometricPrompt.AuthenticationCallback() {
+                    public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { action.run(); }
+                    public void onAuthenticationError(int code, CharSequence msg) { toast("Locked: " + msg); }
+                });
+        } catch (Exception e) { action.run(); }
+    }
+    void downloadsDialog() {
+        DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        java.util.List<Long> ids = new java.util.ArrayList<>();
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        for (String x : prefs.getString("dlIds", "").split(",")) {
+            if (x.isEmpty()) continue;
+            long id; try { id = Long.parseLong(x); } catch (Exception e) { continue; }
+            Cursor c = dm.query(new DownloadManager.Query().setFilterById(id));
+            if (c != null && c.moveToFirst()) {
+                String title = c.getString(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE));
+                int st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                long done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                long total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                String stTxt = st == DownloadManager.STATUS_SUCCESSFUL ? "Done"
+                    : st == DownloadManager.STATUS_RUNNING ? "Downloading"
+                    : st == DownloadManager.STATUS_PAUSED ? "Paused"
+                    : st == DownloadManager.STATUS_FAILED ? "Failed" : "Pending";
+                ids.add(id);
+                labels.add(title + "\n" + stTxt + (total > 0 ? " • " + (done * 100 / total) + "%" : ""));
+            }
+            if (c != null) c.close();
+        }
+        if (ids.isEmpty()) {
+            new AlertDialog.Builder(this).setTitle("Downloads").setMessage("No downloads yet.")
+                .setPositiveButton("Open system downloads", (d, w) -> {
+                    try { startActivity(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)); } catch (Exception ignored) {}
+                }).setNegativeButton("Close", null).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Downloads")
+            .setItems(labels.toArray(new String[0]), (d, w) -> downloadActions(ids.get(w)))
+            .setNegativeButton("Close", null).show();
+    }
+    void downloadActions(long id) {
+        DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        String[] items = {"Open", "Share", "Pause", "Resume", "Remove"};
+        new AlertDialog.Builder(this).setTitle("Download").setItems(items, (d, w) -> {
+            Uri uri = dm.getUriForDownloadedFile(id);
+            try {
+                if (w == 0 && uri != null) {
+                    Intent in = new Intent(Intent.ACTION_VIEW);
+                    in.setDataAndType(uri, dm.getMimeTypeForDownloadedFile(id));
+                    in.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(in);
+                } else if (w == 1 && uri != null) {
+                    Intent sh = new Intent(Intent.ACTION_SEND);
+                    sh.setType(dm.getMimeTypeForDownloadedFile(id));
+                    sh.putExtra(Intent.EXTRA_STREAM, uri);
+                    sh.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(sh, "Share file"));
+                } else if (w == 2 || w == 3) {
+                    try {
+                        java.lang.reflect.Method m = DownloadManager.class.getMethod(
+                            w == 2 ? "pauseDownload" : "resumeDownload", long[].class);
+                        m.invoke(dm, (Object) new long[]{id});
+                        toast(w == 2 ? "Paused" : "Resumed");
+                    } catch (Exception e) { toast("Pause/resume not supported by this phone"); }
+                } else if (w == 4) { dm.remove(id); toast("Removed"); }
+            } catch (Exception e) { toast("Could not open file"); }
+        }).show();
+    }
+    void readerMode() {
+        if (cur().home || cur().web == null) { toast("Open an article first"); return; }
+        cur().web.evaluateJavascript(
+            "(function(){var a=document.querySelector('article')||document.querySelector('main')||document.body;"
+            + "var t=a?a.innerText:'';return t.substring(0,60000)})()",
+            v -> {
+                String text = v == null ? "" : v;
+                try { text = new org.json.JSONTokener(text).nextValue().toString(); } catch (Exception ignored) {}
+                if (readerScroll != null) root.removeView(readerScroll);
+                readerScroll = new ScrollView(this);
+                readerScroll.setBackgroundColor(Color.BLACK);
+                LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+                col.setPadding(dp(24), dp(48), dp(24), dp(60));
+                TextView close = pillBtn("✕ Close reader", 0xFF141B24, INK);
+                close.setOnClickListener(x -> { root.removeView(readerScroll); readerScroll = null; });
+                col.addView(close);
+                TextView title = tv(cur().title, 26, Color.WHITE, true);
+                title.setPadding(0, dp(20), 0, dp(16));
+                col.addView(title);
+                TextView body = tv(text.isEmpty() ? "No readable text found on this page." : text, 18, 0xFFE8E8E8, false);
+                body.setLineSpacing(dp(6), 1.15f);
+                body.setTypeface(Typeface.SERIF);
+                col.addView(body);
+                readerScroll.addView(col);
+                root.addView(readerScroll, new FrameLayout.LayoutParams(-1, -1));
+            });
+    }
+    void toggleBgAudio() {
+        bgAudio = !bgAudio;
+        Intent in = new Intent(this, MediaService.class);
+        if (bgAudio) {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(in); else startService(in);
+            toast("Background audio on — media plays with screen locked");
+        } else { stopService(in); toast("Background audio off"); }
+    }
+    public void mediaControl(String action) {
+        runOnUiThread(() -> {
+            if (cur().web == null) return;
+            String js = "play".equals(action)
+                ? "document.querySelectorAll('video,audio').forEach(m=>m.play())"
+                : "document.querySelectorAll('video,audio').forEach(m=>m.pause())";
+            cur().web.evaluateJavascript(js, null);
+        });
     }
 }
