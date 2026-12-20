@@ -18,8 +18,8 @@
     --accent-glow: rgba(224, 122, 95, 0.36);
     --text-primary: #F5F4F0;
     --text-secondary: #9A9A9E;
-    --video-blur: 10px;
-    --video-dim: 0.42;
+    --video-blur: 3px;
+    --video-dim: 0.28;
     --glass-blur: 26px;
     --glass-sat: 185%;
     --kb-offset: 0px;
@@ -238,8 +238,8 @@
     position: absolute;
     inset: 0;
     background: radial-gradient(circle at 50% 42%,
-      rgba(12, 12, 14, calc(var(--video-dim) * 0.65)) 0%,
-      rgba(10, 10, 12, calc(var(--video-dim) + 0.34)) 100%);
+      rgba(12, 12, 14, calc(var(--video-dim) * 0.45)) 0%,
+      rgba(10, 10, 12, calc(var(--video-dim) * 0.85)) 100%);
   }
 
   #loading-bar {
@@ -848,12 +848,41 @@ h1,h2{letter-spacing:-.025em}
  .shield-capsule{background:rgba(34,34,38,.72)!important}
  #bottom-nav{background:rgba(12,12,15,.88)}
 }
+
+/* v3.4.6 TRUE GLASS FIX: video layer now spans full app-shell under composer+dock.
+   Root cause was video ending above dock + 76% bottom dim + double blur washing composer grey. */
+#app-shell{background:transparent}
+#bg-media{z-index:0}
+#top-bar{position:relative;z-index:20;background:rgba(8,8,10,.10)}
+#rounded-shell{position:relative;z-index:1;background:transparent}
+#composer-card{
+ background:linear-gradient(135deg,rgba(255,255,255,.09),rgba(255,255,255,.025)),rgba(24,24,28,.08);
+ backdrop-filter:blur(18px) saturate(165%) brightness(1.06);
+ -webkit-backdrop-filter:blur(18px) saturate(165%) brightness(1.06);
+ border:1px solid rgba(255,255,255,.20);
+ text-shadow:0 1px 8px rgba(0,0,0,.55)}
+#composer-card.incognito-dashed{background:linear-gradient(135deg,rgba(255,255,255,.08),rgba(255,255,255,.02)),rgba(20,20,24,.12)}
+#composer-card .liquid-pill{background:linear-gradient(135deg,rgba(255,255,255,.10),rgba(255,255,255,.03)),rgba(26,26,30,.10);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%)}
+#url-input{text-shadow:0 1px 8px rgba(0,0,0,.6)}
+#url-input::placeholder{color:rgba(255,255,255,.72)}
+#bottom-nav{background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.015)),rgba(12,12,15,.10);backdrop-filter:blur(20px) saturate(165%) brightness(1.05);-webkit-backdrop-filter:blur(20px) saturate(165%) brightness(1.05);border-top:1px solid rgba(255,255,255,.14);text-shadow:0 1px 8px rgba(0,0,0,.6)}
+#nav-pill{background:linear-gradient(135deg,rgba(255,255,255,.18),rgba(255,255,255,.06)),rgba(40,40,46,.20);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%)}
+.shield-capsule{background:linear-gradient(135deg,rgba(255,255,255,.10),rgba(255,255,255,.03)),rgba(26,26,28,.10)!important;backdrop-filter:blur(18px) saturate(165%) brightness(1.06);-webkit-backdrop-filter:blur(18px) saturate(165%) brightness(1.06);text-shadow:0 1px 8px rgba(0,0,0,.55)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+ #composer-card{background:rgba(28,28,34,.55)} #bottom-nav{background:rgba(14,14,17,.62)}
+}
 </style>
 
 </head>
 <body>
 <div id="stage">
   <div id="app-shell">
+<!-- BLURRED LOOPING VIDEO + COSMIC EYE CANVAS -->
+      <div id="bg-media">
+        <canvas id="cosmicCanvas"></canvas>
+        <video id="homeBgVideo" class="active" src="bg_video.mp4" loop muted playsinline preload="metadata"></video>
+        <div id="bg-dim"></div>
+      </div>
     <input id="bg-video-input" type="file" accept="video/mp4,video/webm,video/*" style="display:none" onchange="handleBgVideoUpload(event)">
 
     <!-- TOP BAR (60px PURE BLACK) -->
@@ -881,12 +910,6 @@ h1,h2{letter-spacing:-.025em}
       <div id="loading-bar"></div>
       <div id="edge-ripple"></div>
 
-      <!-- BLURRED LOOPING VIDEO + COSMIC EYE CANVAS -->
-      <div id="bg-media">
-        <canvas id="cosmicCanvas"></canvas>
-        <video id="homeBgVideo" class="active" src="bg_video.mp4" loop muted playsinline preload="metadata"></video>
-        <div id="bg-dim"></div>
-      </div>
 
       <!-- MAIN SCROLLABLE VIEWPORT -->
       <main id="main-view"><div style="padding:28vh 24px;text-align:center;color:#F5F4F0;font-size:22px">Sora<div style="font-size:13px;color:#9A9A9E;margin-top:8px">Loading\u2026</div></div></main>
@@ -1120,8 +1143,8 @@ h1,h2{letter-spacing:-.025em}
     nanoBananaEnabled: true, desktop:false, bgAudio:false, aiConfigured:false, keysConfigured:{}, turbo:false, hotTabs:1, frozenTabs:0, ramSavedMb:0, cacheSize:'—',
     searchEngine: 'Google', searchEngineId:'google', aiCard:false,
     accent: '#E07A5F',
-    videoBlur: 10,
-    videoDim: 0.42,
+    videoBlur: 3,
+    videoDim: 0.28,
     glassIntensity: 26,
     bgVideoName: 'Cosmic Eye video',
 
