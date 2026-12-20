@@ -10,6 +10,12 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -123,8 +129,10 @@ public class MainActivity extends Activity {
     LinearLayout composerWrap, composerCard, chipsRow, webToolbar, drawer, plusPop;
     ScrollView bookmarksPanel, toolsPanel, settingsPanel, historyOverlay;
     LinearLayout bookmarksCol, toolsCol, settingsCol, drawerHistory, historyList;
-    TextView engineLabel, greetingView, shieldPill, centerTitle, incognitoBtn, dockPill;
-    TextView[] dockBtns = new TextView[4];
+    TextView engineLabel, greetingView, shieldPill, centerTitle, dockPill;
+    IconView incognitoBtn;
+    IconView[] dockBtns = new IconView[4];
+    CosmicView cosmic;
     int navTab = 0; boolean settingsOpen = false;
     int accent() { return prefs == null ? CORAL : prefs.getInt("accent", CORAL); }
     EditText homeInput, urlInput;
@@ -221,10 +229,10 @@ public class MainActivity extends Activity {
         shield.setOnClickListener(v -> shieldDialog());
         row.addView(shield);
         row.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView mic = tv("🎤", 18, INK, false); mic.setPadding(dp(8), dp(8), dp(4), dp(8));
+        FrameLayout mic = iconCircle(IconView.MIC, INK, 0); mic.setPadding(dp(8), dp(8), dp(4), dp(8));
         mic.setOnClickListener(v -> voiceSearch());
         row.addView(mic);
-        TextView go = tv("➜", 20, GREEN, true); go.setPadding(dp(8), dp(8), dp(8), dp(8));
+        FrameLayout go = iconCircle(IconView.WAVE, GREEN, 0); go.setPadding(dp(8), dp(8), dp(8), dp(8));
         go.setOnClickListener(v -> { String q = input.getText().toString().trim(); if (!q.isEmpty()) loadIn(cur(), smartUrl(q)); });
         go.setOnLongClickListener(v -> { input.setText(""); return true; });
         row.addView(go);
@@ -239,23 +247,32 @@ public class MainActivity extends Activity {
 
     TextView glassPill(String text, int sp, int color, boolean bold) {
         TextView t = tv(text, sp, color, bold); t.setGravity(Gravity.CENTER);
-        t.setBackground(glass(999, 0x9E222226, 0x26FFFFFF));
-        t.setPadding(dp(12), dp(7), dp(12), dp(7));
+        t.setBackground(glass(999, 0x8C1E2A26, 0x33FFFFFF));
+        t.setPadding(dp(14), dp(8), dp(14), dp(8));
         return t;
     }
     TextView circleBtn(String text, int sp) {
         TextView t = tv(text, sp, INK, false); t.setGravity(Gravity.CENTER);
-        t.setBackground(glass(999, 0x9E222226, 0x26FFFFFF));
+        t.setBackground(glass(999, 0x8C1E2A26, 0x33FFFFFF));
         return t;
+    }
+    IconView icon(int kind, int color) { IconView v = new IconView(this, kind, color); return v; }
+    FrameLayout iconCircle(int kind, int color, int bg) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(glass(999, bg, 0x33FFFFFF));
+        IconView iv = icon(kind, color);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(20), dp(20));
+        lp.gravity = Gravity.CENTER; f.addView(iv, lp);
+        return f;
     }
     String greeting() {
         int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-        String g = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+        String g = h < 12 ? "Morning" : h < 17 ? "Afternoon" : "Evening";
         return g + ", Gyan";
     }
     LinearLayout glassCard() {
         LinearLayout c = new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(glass(24, 0x8F1A1A1E, 0x26FFFFFF));
+        c.setBackground(glass(24, 0x7A14201C, 0x30FFFFFF)); c.setElevation(dp(10));
         c.setPadding(dp(16), dp(14), dp(16), dp(14));
         return c;
     }
@@ -266,50 +283,50 @@ public class MainActivity extends Activity {
         // Inner rounded shell (28dp top corners) holding wallpaper + web + panels
         innerShell = new FrameLayout(this);
         GradientDrawable shellBg = new GradientDrawable();
-        shellBg.setColor(0xFF121214);
+        shellBg.setColor(0xFF07110E);
         shellBg.setCornerRadii(new float[]{dp(28),dp(28),dp(28),dp(28),0,0,0,0});
         shellBg.setStroke(dp(1), 0x1AFFFFFF);
         innerShell.setBackground(shellBg);
         innerShell.setClipToOutline(true);
         FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(-1, -1);
-        ip.setMargins(0, dp(62), 0, dp(64));
+        ip.setMargins(0, dp(64), 0, dp(64));
         root.addView(innerShell, ip);
 
+        cosmic = new CosmicView(this);
+        innerShell.addView(cosmic, new FrameLayout.LayoutParams(-1, -1));
         wallpaper = new ImageView(this); wallpaper.setScaleType(ImageView.ScaleType.CENTER_CROP);
         innerShell.addView(wallpaper, new FrameLayout.LayoutParams(-1, -1));
         dimView = new View(this); dimView.setBackgroundColor(Color.BLACK);
         innerShell.addView(dimView, new FrameLayout.LayoutParams(-1, -1));
-        webBox = new FrameLayout(this); webBox.setBackgroundColor(0xFF121214);
+        webBox = new FrameLayout(this); webBox.setBackgroundColor(Color.TRANSPARENT);
         innerShell.addView(webBox, new FrameLayout.LayoutParams(-1, -1));
 
         // Home: coral starburst, serif greeting, shield pill, speed dial
         homeLayout = new LinearLayout(this);
         homeLayout.setOrientation(LinearLayout.VERTICAL);
         homeLayout.setGravity(Gravity.CENTER_HORIZONTAL);
-        homeLayout.setPadding(dp(22), dp(40), dp(22), dp(150));
+        homeLayout.setPadding(dp(22), dp(20), dp(22), dp(120));
         View topSpace = new View(this);
         homeLayout.addView(topSpace, new LinearLayout.LayoutParams(-1, 0, 1f));
-        TextView star = tv("✳", 40, CORAL, false); star.setGravity(Gravity.CENTER);
-        star.setTag("star");
-        homeLayout.addView(star);
-        greetingView = tv(greeting(), 34, INK, false);
+        IconView star = icon(IconView.STARBURST, CORAL); star.setTag("star");
+        LinearLayout.LayoutParams starLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        starLp.gravity = Gravity.CENTER_HORIZONTAL;
+        homeLayout.addView(star, starLp);
+        greetingView = tv(greeting(), 31, INK, false);
         greetingView.setTypeface(Typeface.SERIF); greetingView.setGravity(Gravity.CENTER);
         greetingView.setPadding(0, dp(6), 0, dp(14));
         homeLayout.addView(greetingView);
         homeModeLabel = tv("Incognito", 22, INK, true); homeModeLabel.setGravity(Gravity.CENTER);
         homeLayout.addView(homeModeLabel);
-        shieldPill = glassPill("●  Sora Shield · Active", 12, INK, false);
+        shieldPill = glassPill("Sora Shield · Active", 12, INK, false);
         shieldPill.setOnClickListener(v -> switchNav(2));
         homeLayout.addView(shieldPill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         statusPill = tv("", 12, MUTED, false); statusPill.setGravity(Gravity.CENTER);
         statusPill.setPadding(0, dp(10), 0, 0);
         statusPill.setOnClickListener(v -> shieldDialog());
-        homeLayout.addView(statusPill);
-        HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(false);
+        statusPill.setVisibility(View.GONE);
         shortcutsRow = new LinearLayout(this); shortcutsRow.setOrientation(LinearLayout.HORIZONTAL);
         shortcutsRow.setPadding(dp(6), dp(16), dp(6), dp(6));
-        hs.addView(shortcutsRow);
-        homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         View botSpace = new View(this);
         homeLayout.addView(botSpace, new LinearLayout.LayoutParams(-1, 0, 1.2f));
         innerShell.addView(homeLayout, new FrameLayout.LayoutParams(-1, -1));
@@ -317,10 +334,10 @@ public class MainActivity extends Activity {
         // Webpage action toolbar pills
         webToolbar = new LinearLayout(this); webToolbar.setOrientation(LinearLayout.HORIZONTAL);
         webToolbar.setGravity(Gravity.CENTER_VERTICAL); webToolbar.setPadding(dp(12), dp(10), dp(12), dp(6));
-        TextView wtHome = glassPill("← Home", 12, INK, false);
+        TextView wtHome = glassPill("Home", 12, INK, false);
         wtHome.setOnClickListener(v -> goHome());
         webToolbar.addView(wtHome);
-        TextView wtSpark = glassPill("✦ Spark", 12, CORAL, true);
+        TextView wtSpark = glassPill("Spark", 12, CORAL, true);
         wtSpark.setOnClickListener(v -> aiMode());
         LinearLayout.LayoutParams wtp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wtp.setMargins(dp(6), 0, 0, 0); webToolbar.addView(wtSpark, wtp);
@@ -333,7 +350,7 @@ public class MainActivity extends Activity {
         wtFind.setOnClickListener(v -> findInPage());
         LinearLayout.LayoutParams wtp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wtp2.setMargins(dp(6), 0, dp(6), 0); webToolbar.addView(wtFind, wtp2);
-        TextView wtStar = circleBtn("☆", 15);
+        FrameLayout wtStar = iconCircle(IconView.STAR, INK, 0x8C1E2A26);
         wtStar.setOnClickListener(v -> toggleBookmark());
         webToolbar.addView(wtStar, new LinearLayout.LayoutParams(dp(34), dp(34)));
         webToolbar.setVisibility(View.GONE);
@@ -350,39 +367,44 @@ public class MainActivity extends Activity {
         innerShell.addView(settingsPanel, new FrameLayout.LayoutParams(-1, -1));
 
         tabGridScroll = new ScrollView(this);
-        tabGridScroll.setBackgroundColor(0xF2121214); tabGridScroll.setVisibility(View.GONE);
+        tabGridScroll.setBackgroundColor(Color.TRANSPARENT); tabGridScroll.setVisibility(View.GONE);
         innerShell.addView(tabGridScroll, new FrameLayout.LayoutParams(-1, -1));
 
         // Top bar: pure black, 2-line menu, center slot, paired search + incognito
         topBar = new LinearLayout(this); topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(16), dp(28), dp(16), dp(8));
+        topBar.setPadding(dp(16), dp(11), dp(16), dp(11));
         topBar.setBackgroundColor(Color.BLACK);
-        TextView menuBtn = tv("☰", 17, INK, false); menuBtn.setGravity(Gravity.CENTER);
-        menuBtn.setBackground(glass(999, 0x9E222226, 0x26FFFFFF));
+        FrameLayout menuBtn = iconCircle(IconView.MENU, INK, 0x8C222226);
         menuBtn.setOnClickListener(v -> openDrawer());
-        topBar.addView(menuBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        topBar.addView(menuBtn, new LinearLayout.LayoutParams(dp(42), dp(42)));
         centerTitle = tv("", 14, MUTED, false); centerTitle.setGravity(Gravity.CENTER);
         centerTitle.setMaxLines(1);
         topBar.addView(centerTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout pair = new LinearLayout(this); pair.setOrientation(LinearLayout.HORIZONTAL);
-        pair.setBackground(glass(999, 0x9E222226, 0x26FFFFFF));
+        pair.setBackground(glass(999, 0x8C222226, 0x33FFFFFF));
         pair.setPadding(dp(3), dp(3), dp(3), dp(3));
-        TextView histBtn = tv("⌕", 19, INK, false); histBtn.setGravity(Gravity.CENTER);
+        FrameLayout histBtn = new FrameLayout(this);
+        IconView histIcon = icon(IconView.SEARCH, INK);
+        FrameLayout.LayoutParams hiLp = new FrameLayout.LayoutParams(dp(20), dp(20));
+        hiLp.gravity = Gravity.CENTER; histBtn.addView(histIcon, hiLp);
         histBtn.setOnClickListener(v -> openHistoryOverlay());
-        pair.addView(histBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
-        incognitoBtn = tv("◐", 17, INK, false); incognitoBtn.setGravity(Gravity.CENTER);
-        incognitoBtn.setOnClickListener(v -> toggleIncognito());
-        pair.addView(incognitoBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        pair.addView(histBtn, new LinearLayout.LayoutParams(dp(40), dp(36)));
+        FrameLayout incWrap = new FrameLayout(this);
+        incognitoBtn = icon(IconView.GHOST, INK);
+        FrameLayout.LayoutParams iiLp = new FrameLayout.LayoutParams(dp(20), dp(20));
+        iiLp.gravity = Gravity.CENTER; incWrap.addView(incognitoBtn, iiLp);
+        incWrap.setOnClickListener(v -> toggleIncognito());
+        pair.addView(incWrap, new LinearLayout.LayoutParams(dp(40), dp(36)));
         topBar.addView(pair);
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, dp(62));
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, dp(64));
         tp.gravity = Gravity.TOP;
         root.addView(topBar, tp);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100); progress.setVisibility(View.GONE);
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-1, dp(3));
-        pp.gravity = Gravity.TOP; pp.setMargins(0, dp(62), 0, 0);
+        pp.gravity = Gravity.TOP; pp.setMargins(0, dp(64), 0, 0);
         root.addView(progress, pp);
 
         // Floating liquid-glass composer card
@@ -404,7 +426,7 @@ public class MainActivity extends Activity {
         chipsRow.setVisibility(View.GONE);
         composerWrap.addView(chipsRow);
         composerCard = new LinearLayout(this); composerCard.setOrientation(LinearLayout.VERTICAL);
-        composerCard.setBackground(glass(26, 0xE61A1A1E, 0x26FFFFFF));
+        composerCard.setBackground(glass(26, 0xD916211D, 0x38FFFFFF));
         composerCard.setPadding(dp(14), dp(10), dp(14), dp(10));
         composerCard.setElevation(dp(14));
         urlInput = searchField("Search or enter URL");
@@ -413,21 +435,20 @@ public class MainActivity extends Activity {
         composerCard.addView(urlInput, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout crow = new LinearLayout(this); crow.setOrientation(LinearLayout.HORIZONTAL);
         crow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView plus = circleBtn("+", 18);
+        FrameLayout plus = iconCircle(IconView.PLUS, INK, 0x8C222226);
         plus.setOnClickListener(v -> { hideKb(); togglePlus(); });
         crow.addView(plus, new LinearLayout.LayoutParams(dp(36), dp(36)));
-        engineLabel = glassPill("Google · Shield  ●", 12, INK, false);
+        engineLabel = glassPill("Google · Shield", 12, INK, false);
         engineLabel.setOnClickListener(v -> engineSheet());
         LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ep.setMargins(dp(6), 0, 0, 0);
         crow.addView(engineLabel, ep);
         View cspace = new View(this);
         crow.addView(cspace, new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView mic = circleBtn("🎤", 15);
+        FrameLayout mic = iconCircle(IconView.MIC, INK, 0x8C222226);
         mic.setOnClickListener(v -> voiceSearch());
         crow.addView(mic, new LinearLayout.LayoutParams(dp(36), dp(36)));
-        TextView go = tv("𝄜", 16, 0xFF0A0A0C, true); go.setGravity(Gravity.CENTER);
-        go.setBackground(glass(999, 0xFFF5F4F0, 0));
+        FrameLayout go = iconCircle(IconView.WAVE, 0xFF0A0A0C, 0xFFF5F4F0);
         go.setOnClickListener(v -> submitComposer());
         go.setOnLongClickListener(v -> { urlInput.setText(""); return true; });
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(36), dp(36));
@@ -439,20 +460,24 @@ public class MainActivity extends Activity {
         urlInput.setOnEditorActionListener((v, id, ev) -> { submitComposer(); return true; });
         urlInput.setOnFocusChangeListener((v, f) -> chipsRow.setVisibility(f ? View.VISIBLE : View.GONE));
         FrameLayout.LayoutParams cwp = new FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cwp.gravity = Gravity.BOTTOM; cwp.setMargins(dp(12), 0, dp(12), dp(74));
+        cwp.gravity = Gravity.BOTTOM; cwp.setMargins(dp(14), 0, dp(14), dp(76));
         root.addView(composerWrap, cwp);
 
         // Plus popover
         plusPop = new LinearLayout(this); plusPop.setOrientation(LinearLayout.VERTICAL);
-        plusPop.setBackground(glass(26, 0xF21A1A1E, 0x2EFFFFFF));
+        plusPop.setBackground(glass(26, 0xF216211D, 0x38FFFFFF));
         plusPop.setPadding(dp(8), dp(8), dp(8), dp(8));
         plusPop.setElevation(dp(20));
-        String[][] plusItems = {{"◎  QR & Lens"}, {"▣  BG Video"}, {"⬇  Downloads"},
-            {"▦  Speed Dial"}, {"⛨  Shield & Tools"}, {"•••  More"}};
+        String[] plusItems = {"QR & Lens", "BG Video", "Downloads", "Speed Dial", "Shield & Tools", "More"};
+        int[] plusIcons = {IconView.QR, IconView.IMAGE, IconView.DOWNLOAD, IconView.GRID, IconView.SHIELD, IconView.MORE};
         for (int i = 0; i < plusItems.length; i++) {
             final int idx = i;
-            TextView item = tv(plusItems[i][0], 14, INK, false);
+            LinearLayout item = new LinearLayout(this); item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(dp(14), dp(11), dp(14), dp(11));
+            item.addView(icon(plusIcons[i], i == 4 ? GREEN : INK), new LinearLayout.LayoutParams(dp(20), dp(20)));
+            TextView label = tv(plusItems[i], 14, INK, false); label.setPadding(dp(12), 0, 0, 0);
+            item.addView(label);
             item.setOnClickListener(v -> { plusPop.setVisibility(View.GONE); plusAction(idx); });
             plusPop.addView(item);
             if (i == 3) {
@@ -476,14 +501,16 @@ public class MainActivity extends Activity {
         pillLp.gravity = Gravity.LEFT | Gravity.CENTER_VERTICAL;
         dockTrack.addView(dockPill, pillLp);
         LinearLayout dockRow = new LinearLayout(this); dockRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] dockIcons = {"◎", "▤", "⌘", "▦"};
+        int[] dockIcons = {IconView.COMPASS, IconView.BOOKMARK, IconView.TOOLS, IconView.TABS};
         for (int i = 0; i < 4; i++) {
             final int idx = i;
-            TextView btn = tv(dockIcons[i], 20, i == 0 ? INK : 0x8CFFFFFF, false);
-            btn.setGravity(Gravity.CENTER);
-            btn.setOnClickListener(v -> switchNav(idx));
+            FrameLayout wrap = new FrameLayout(this);
+            IconView btn = icon(dockIcons[i], i == 0 ? INK : 0x8CFFFFFF);
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(23), dp(23));
+            blp.gravity = Gravity.CENTER; wrap.addView(btn, blp);
+            wrap.setOnClickListener(v -> switchNav(idx));
             dockBtns[i] = btn;
-            dockRow.addView(btn, new LinearLayout.LayoutParams(0, dp(46), 1f));
+            dockRow.addView(wrap, new LinearLayout.LayoutParams(0, dp(46), 1f));
         }
         tabCountBtn = tv("1", 9, INK, true); tabCountBtn.setGravity(Gravity.CENTER);
         tabCountBtn.setBackground(glass(999, 0xFF2B2B2D, 0x44FFFFFF));
@@ -505,14 +532,14 @@ public class MainActivity extends Activity {
 
         // Sidebar drawer
         drawer = new LinearLayout(this); drawer.setOrientation(LinearLayout.VERTICAL);
-        drawer.setBackgroundColor(0xF5101012);
+        drawer.setBackgroundColor(0xF20A1511);
         drawer.setPadding(dp(20), dp(48), dp(20), dp(24));
         drawer.setElevation(dp(24));
         LinearLayout dhead = new LinearLayout(this); dhead.setOrientation(LinearLayout.HORIZONTAL);
         dhead.setGravity(Gravity.CENTER_VERTICAL);
         TextView dlogo = tv("Sora", 28, INK, false); dlogo.setTypeface(Typeface.SERIF);
         dhead.addView(dlogo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView dclose = circleBtn("✕", 14);
+        FrameLayout dclose = iconCircle(IconView.CLOSE, INK, 0x8C222226);
         dclose.setOnClickListener(v -> drawer.setVisibility(View.GONE));
         dhead.addView(dclose, new LinearLayout.LayoutParams(dp(32), dp(32)));
         drawer.addView(dhead);
@@ -525,7 +552,7 @@ public class MainActivity extends Activity {
         drawer.addView(dscroll, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout dfoot = new LinearLayout(this); dfoot.setOrientation(LinearLayout.HORIZONTAL);
         dfoot.setGravity(Gravity.CENTER_VERTICAL); dfoot.setPadding(0, dp(14), 0, 0);
-        TextView dset = circleBtn("⚙", 18);
+        FrameLayout dset = iconCircle(IconView.GEAR, INK, 0x8C222226);
         dset.setOnClickListener(v -> { drawer.setVisibility(View.GONE); openSettings(); });
         dfoot.addView(dset, new LinearLayout.LayoutParams(dp(44), dp(44)));
         View dspace = new View(this);
@@ -543,7 +570,7 @@ public class MainActivity extends Activity {
 
         // History overlay
         historyOverlay = new ScrollView(this);
-        historyOverlay.setBackgroundColor(0xFF111113);
+        historyOverlay.setBackgroundColor(0xF20A1511);
         historyList = new LinearLayout(this); historyList.setOrientation(LinearLayout.VERTICAL);
         historyList.setPadding(dp(16), dp(48), dp(16), dp(24));
         historyOverlay.addView(historyList);
@@ -560,12 +587,12 @@ public class MainActivity extends Activity {
 
     ScrollView panelScroll() {
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(0xE6121214); sv.setVisibility(View.GONE);
+        sv.setBackgroundColor(Color.TRANSPARENT); sv.setVisibility(View.GONE);
         return sv;
     }
     LinearLayout panelCol(ScrollView sv) {
         LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(16), dp(16), dp(16), dp(170));
+        col.setPadding(dp(16), dp(18), dp(16), dp(90));
         sv.addView(col);
         return col;
     }
@@ -601,7 +628,7 @@ public class MainActivity extends Activity {
         String[] items = {(eng.equals("google") ? "✓ " : "") + "Google",
             (eng.equals("ddg") ? "✓ " : "") + "DuckDuckGo",
             (eng.equals("brave") ? "✓ " : "") + "Brave",
-            "🛡 Shield settings"};
+            "Shield settings"};
         new AlertDialog.Builder(this).setTitle("Search engine").setItems(items, (d, w) -> {
             if (w == 0) prefs.edit().putString("engine", "google").apply();
             else if (w == 1) prefs.edit().putString("engine", "ddg").apply();
@@ -640,7 +667,7 @@ public class MainActivity extends Activity {
         historyList.removeAllViews();
         LinearLayout head = new LinearLayout(this); head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView back = circleBtn("←", 16);
+        FrameLayout back = iconCircle(IconView.BACK, INK, 0x8C222226);
         back.setOnClickListener(v -> historyOverlay.setVisibility(View.GONE));
         head.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
         EditText search = searchField("Search history...");
@@ -690,7 +717,7 @@ public class MainActivity extends Activity {
         if (animate) dockPill.animate().translationX(target).setDuration(320)
             .setInterpolator(new android.view.animation.OvershootInterpolator(0.8f)).start();
         else dockPill.setTranslationX(target);
-        for (int i = 0; i < 4; i++) dockBtns[i].setTextColor(i == navTab ? INK : 0x8CFFFFFF);
+        for (int i = 0; i < 4; i++) dockBtns[i].setColor(i == navTab ? INK : 0x8CFFFFFF);
     }
     void switchNav(int i) {
         navTab = i; settingsOpen = false;
@@ -715,9 +742,9 @@ public class MainActivity extends Activity {
         bookmarksCol.removeAllViews();
         LinearLayout head = new LinearLayout(this); head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(tv("Bookmarks", 24, INK, true),
+        head.addView(tv("Bookmarks", 23, INK, true),
             new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView add = tv("+ Add", 12, 0xFF0C0C0E, true); add.setGravity(Gravity.CENTER);
+        TextView add = tv("+ New folder", 12, 0xFF0C0C0E, true); add.setGravity(Gravity.CENTER);
         add.setBackground(glass(999, 0xFFF5F4F0, 0)); add.setPadding(dp(14), dp(8), dp(14), dp(8));
         add.setOnClickListener(v -> addShortcut());
         head.addView(add);
@@ -729,7 +756,7 @@ public class MainActivity extends Activity {
         TextView fh = tv("Saved sites", 15, INK, true);
         card.addView(fh);
         card.addView(tv(arr.length() + " sites", 11, MUTED, false));
-        if (arr.length() == 0) card.addView(tv("No bookmarks yet — open a site and tap ☆", 12, MUTED, false));
+        if (arr.length() == 0) card.addView(tv("No bookmarks yet — open a site and tap the star", 12, MUTED, false));
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i); if (o == null) continue;
             TextView chip = glassPill(hostOf(o.optString("url")), 12, INK, false);
@@ -750,7 +777,7 @@ public class MainActivity extends Activity {
     }
     void buildToolsPanel() {
         toolsCol.removeAllViews();
-        toolsCol.addView(tv("Web Tools", 24, INK, true));
+        toolsCol.addView(tv("Web Tools", 23, INK, true));
         LinearLayout shield = glassCard();
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
         cp.setMargins(0, dp(14), 0, dp(14));
@@ -800,7 +827,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
         dlp.setMargins(0, dp(10), 0, dp(10));
         dl.addView(dlUrl, dlp);
-        TextView dlBtn = glassPill("⬇  Download", 13, CORAL, true);
+        TextView dlBtn = glassPill("Download", 13, CORAL, true);
         dlBtn.setOnClickListener(v -> {
             String u = dlUrl.getText().toString().trim();
             if (u.isEmpty()) toast("Paste a URL first");
@@ -813,7 +840,7 @@ public class MainActivity extends Activity {
         dlp2.setMargins(0, dp(8), 0, 0);
         dl.addView(dlList, dlp2);
         toolsCol.addView(dl);
-        TextView ai = glassPill("✦  AI Mode", 13, CORAL, true);
+        TextView ai = glassPill("AI Mode", 13, CORAL, true);
         ai.setOnClickListener(v -> aiMode());
         LinearLayout.LayoutParams aip = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         aip.setMargins(0, dp(14), 0, 0);
@@ -834,7 +861,7 @@ public class MainActivity extends Activity {
         settingsCol.removeAllViews();
         LinearLayout head = new LinearLayout(this); head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView back = circleBtn("←", 15);
+        FrameLayout back = iconCircle(IconView.BACK, INK, 0x8C222226);
         back.setOnClickListener(v -> switchNav(0));
         head.addView(back, new LinearLayout.LayoutParams(dp(36), dp(36)));
         TextView title = tv("Settings", 22, INK, true); title.setPadding(dp(12), 0, 0, 0);
@@ -906,22 +933,25 @@ public class MainActivity extends Activity {
         wallpaper.setVisibility(browse && t.home ? View.VISIBLE : View.GONE);
         dimView.setVisibility(browse && t.home ? View.VISIBLE : View.GONE);
         greetingView.setVisibility(t.incognito ? View.GONE : View.VISIBLE);
-        homeModeLabel.setText(t.incognito ? "◐\nIncognito" : "");
+        homeModeLabel.setText(t.incognito ? "Incognito" : "");
         homeModeLabel.setVisibility(t.incognito ? View.VISIBLE : View.GONE);
-        shieldPill.setText(adblockOn() ? "●  Sora Shield · Active" : "○  Sora Shield · Off");
+        shieldPill.setText(adblockOn() ? "Sora Shield · Active" : "Sora Shield · Off");
+        shieldPill.setTextColor(adblockOn() ? 0xFFB9F5D8 : MUTED);
         centerTitle.setText(browse && !t.home && t.url != null ? hostOf(t.url) : "");
-        incognitoBtn.setTextColor(t.incognito ? CORAL : INK);
+        incognitoBtn.setColor(t.incognito ? CORAL : INK);
         if (!t.home && t.url != null && !urlInput.hasFocus()) urlInput.setText(t.url);
         if (t.home && !urlInput.hasFocus() && navTab == 0) urlInput.setText("");
         tabCountBtn.setText(String.valueOf(tabs.size()));
-        composerCard.setBackground(glass(26, t.incognito ? 0xE6141418 : 0xE61A1A1E,
+        composerCard.setBackground(glass(26, t.incognito ? 0xE6101412 : 0xD916211D,
             t.incognito ? 0x47FFFFFF : 0x26FFFFFF));
+        composerWrap.setVisibility(browse ? View.VISIBLE : View.GONE);
+        if (!browse) plusPop.setVisibility(View.GONE);
         updateShield();
     }
     void updateShield() {
         String eng = prefs.getString("engine", "google");
         String name = eng.equals("ddg") ? "DuckDuckGo" : eng.equals("brave") ? "Brave" : "Google";
-        if (engineLabel != null) engineLabel.setText(name + " · Shield  " + (adblockOn() ? "●" : "○"));
+        if (engineLabel != null) engineLabel.setText(name + " · Shield");
         if (statusPill != null) statusPill.setText(blockedTotal + " blocked • ~"
             + String.format(Locale.US, "%.1f", savedBytes / 1048576.0) + " MB saved");
     }
@@ -1154,7 +1184,7 @@ public class MainActivity extends Activity {
                 : (white ? "✓ Ads allowed on " + host + " — tap to block" : "Block ads on " + host + " — tap to allow"),
             "Total blocked: " + blockedTotal + " • ~" + String.format(Locale.US, "%.1f", savedBytes / 1048576.0) + " MB saved (est.)",
             "Reset counter"};
-        new AlertDialog.Builder(this).setTitle("🛡 Ad-Block Shield")
+        new AlertDialog.Builder(this).setTitle("Ad-Block Shield")
             .setItems(items, (d, w) -> {
                 if (w == 0) { prefs.edit().putBoolean("adblock", !adblockOn()).apply(); updateShield(); toast("Ad blocker " + (adblockOn() ? "on" : "off")); cur().web.reload(); }
                 else if (w == 1 && !host.isEmpty()) {
@@ -1172,7 +1202,7 @@ public class MainActivity extends Activity {
     void aiMode() {
         EditText input = new EditText(this);
         input.setHint("Ask AI anything…"); input.setTextColor(INK); input.setHintTextColor(MUTED);
-        new AlertDialog.Builder(this).setTitle("✦ AI Mode")
+        new AlertDialog.Builder(this).setTitle("AI Mode")
             .setMessage("Opens DuckDuckGo AI Chat on the web — fast AI answers, no account needed.")
             .setView(input)
             .setPositiveButton("Ask", (d, w) -> {
@@ -1207,25 +1237,54 @@ public class MainActivity extends Activity {
                 shortcutsRow.addView(shortcutTile(o.optString("name"), o.optString("url"), true));
             }
         } catch (Exception ignored) {}
-        LinearLayout add = tileBase("+", "Add");
+        LinearLayout add = tileBase("", "Add");
         add.setOnClickListener(v -> addShortcut());
         shortcutsRow.addView(add);
     }
-    LinearLayout tileBase(String letter, String name) {
+    LinearLayout tileBase(String letter, String name) { return tileBase(letter, name, null); }
+    LinearLayout tileBase(String letter, String name, String url) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL); col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(dp(10), dp(4), dp(10), dp(4));
-        TextView c = tv(letter, 20, INK, true); c.setGravity(Gravity.CENTER);
-        c.setBackground(glass(999, 0x9E222226, 0x26FFFFFF));
-        col.addView(c, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        col.setPadding(dp(8), dp(4), dp(8), dp(4));
+        FrameLayout c = new FrameLayout(this);
+        int[] palette = {0xFFFF4E45, 0xFF1877F2, 0xFF00A651, 0xFFD4D4D8, 0xFF60A5FA, 0xFFA78BFA};
+        int bg = palette[Math.abs(name.hashCode()) % palette.length];
+        c.setBackground(glass(999, 0xB31A2A24, 0x38FFFFFF));
+        if (url == null) {
+            IconView plusIcon = icon(IconView.PLUS, INK);
+            FrameLayout.LayoutParams pl = new FrameLayout.LayoutParams(dp(22), dp(22));
+            pl.gravity = Gravity.CENTER; c.addView(plusIcon, pl);
+        } else {
+            TextView fb = tv(letter, 18, bg, true); fb.setGravity(Gravity.CENTER);
+            c.addView(fb, new FrameLayout.LayoutParams(-1, -1));
+            ImageView fav = new ImageView(this);
+            fav.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(dp(30), dp(30));
+            fl.gravity = Gravity.CENTER; c.addView(fav, fl);
+            loadFavicon(fav, url);
+        }
+        col.addView(c, new LinearLayout.LayoutParams(dp(54), dp(54)));
         TextView n = tv(name, 12, INK, false); n.setGravity(Gravity.CENTER); n.setMaxLines(1);
         n.setPadding(0, dp(6), 0, 0);
-        col.addView(n, new LinearLayout.LayoutParams(dp(68), ViewGroup.LayoutParams.WRAP_CONTENT));
+        col.addView(n, new LinearLayout.LayoutParams(dp(70), ViewGroup.LayoutParams.WRAP_CONTENT));
         return col;
+    }
+    void loadFavicon(ImageView iv, String url) {
+        String host = hostOf(url);
+        if (host.isEmpty()) return;
+        new Thread(() -> {
+            try {
+                java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(
+                    "https://www.google.com/s2/favicons?domain=" + host + "&sz=128").openConnection();
+                conn.setConnectTimeout(6000); conn.setReadTimeout(6000);
+                Bitmap bmp = BitmapFactory.decodeStream(conn.getInputStream());
+                if (bmp != null) handler.post(() -> iv.setImageBitmap(bmp));
+            } catch (Exception ignored) {}
+        }).start();
     }
     LinearLayout shortcutTile(String name, String url, boolean custom) {
         String letter = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.US);
-        LinearLayout col = tileBase(letter, name);
+        LinearLayout col = tileBase(letter, name, url);
         col.setOnClickListener(v -> loadIn(cur(), url));
         if (custom) col.setOnLongClickListener(v -> {
             new AlertDialog.Builder(this).setTitle(name)
@@ -1267,7 +1326,7 @@ public class MainActivity extends Activity {
     void showTabs() {
         tabGridScroll.removeAllViews();
         LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(16), dp(16), dp(16), dp(170));
+        col.setPadding(dp(16), dp(18), dp(16), dp(90));
         LinearLayout head = new LinearLayout(this); head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.addView(tv("Tabs", 24, INK, true),
@@ -1283,7 +1342,7 @@ public class MainActivity extends Activity {
         actions.setPadding(0, dp(14), 0, dp(8));
         TextView nt = glassPill("+ New Tab", 12, 0xFF0C0C0E, true); nt.setBackground(glass(999, 0xFFF5F4F0, 0));
         nt.setOnClickListener(v -> { tabGridScroll.setVisibility(View.GONE); newTab(false); });
-        TextView ni = glassPill("◐ Incognito", 12, INK, true);
+        TextView ni = glassPill("Incognito", 12, INK, true);
         ni.setOnClickListener(v -> gate(() -> { tabGridScroll.setVisibility(View.GONE); newTab(true); }));
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         ap.setMargins(dp(5), 0, dp(5), 0);
@@ -1312,9 +1371,9 @@ public class MainActivity extends Activity {
             card.setBackground(glass(22, 0x8F1A1A1E, i == active ? accent() : 0x26FFFFFF));
             card.setPadding(dp(14), dp(12), dp(14), dp(12));
             LinearLayout top = new LinearLayout(this); top.setOrientation(LinearLayout.HORIZONTAL);
-            top.addView(tv(t.incognito ? "◐" : "◍", 16, GREEN, true),
+            top.addView(tv(t.incognito ? "Private" : "Tab", 11, GREEN, true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView x = tv("✕", 16, MUTED, true); x.setPadding(dp(10), 0, dp(2), 0);
+            TextView x = tv("×", 18, MUTED, true); x.setPadding(dp(10), 0, dp(2), 0);
             x.setOnClickListener(v -> { closeTab(idx); showTabs(); });
             top.addView(x);
             card.addView(top);
@@ -1323,7 +1382,7 @@ public class MainActivity extends Activity {
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 card.addView(iv, new LinearLayout.LayoutParams(-1, dp(90)));
             }
-            if (t.hibernated) card.addView(tv("💤 Hibernated — tap to wake", 12, MUTED, false));
+            if (t.hibernated) card.addView(tv("Hibernated — tap to wake", 12, MUTED, false));
             TextView title = tv(t.home ? "Home" : t.title, 16, INK, true);
             title.setMaxLines(2); title.setPadding(0, dp(8), 0, dp(4));
             card.addView(title);
@@ -1370,7 +1429,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < arr.length(); i++)
                 if (!arr.getJSONObject(i).optString("url").equals(t.url)) out.put(arr.get(i));
             prefs.edit().putString("bookmarks", out.toString()).apply();
-            toast(exists ? "Bookmark removed" : "Bookmarked ★");
+            toast(exists ? "Bookmark removed" : "Bookmarked");
         } catch (Exception ignored) {}
     }
     void listDialog(String title, String key, boolean clearable) {
@@ -1407,16 +1466,14 @@ public class MainActivity extends Activity {
     }
     void menuDialog() {
         Tab t = cur();
-        String[] items = {
-            "＋  New tab", "◐  New incognito tab", "✦  AI Mode",
-            (t.url != null && isBookmarked(t.url) ? "★  Remove bookmark" : "☆  Bookmark this page"),
-            "★  Bookmarks", "◷  History", "⬇  Downloads",
-            "🔎  Find in page",
-            (prefs.getBoolean("desktop", false) ? "✓ " : "") + "🖥  Desktop site",
-            (prefs.getBoolean("forcedark", false) ? "✓ " : "") + "🌙  Force dark mode",
-            "🖼  Wallpaper & blur", "⚙  Settings", "↗  Share page", "↻  Reload",
-            "📖  Reader mode (OLED)",
-            (bgAudio ? "✓ " : "") + "🎧  Background audio"};
+        String[] items = {"New tab", "New incognito tab", "AI Mode",
+            (t.url != null && isBookmarked(t.url) ? "Remove bookmark" : "Bookmark this page"),
+            "Bookmarks", "History", "Downloads", "Find in page",
+            (prefs.getBoolean("desktop", false) ? "✓ " : "") + "Desktop site",
+            (prefs.getBoolean("forcedark", false) ? "✓ " : "") + "Force dark mode",
+            "Wallpaper & blur", "Settings", "Share page", "Reload",
+            "Reader mode (OLED)",
+            (bgAudio ? "✓ " : "") + "Background audio"};
         new AlertDialog.Builder(this).setTitle("Sora").setItems(items, (d, w) -> {
             switch (w) {
                 case 0: newTab(false); break;
@@ -1526,19 +1583,14 @@ public class MainActivity extends Activity {
             Bitmap bm = BitmapFactory.decodeFile(f.getAbsolutePath(), o);
             if (bm != null) wallpaper.setImageBitmap(bm);
         } else {
-            // Default deep gradient wallpaper drawn in code
-            Bitmap bm = Bitmap.createBitmap(64, 128, Bitmap.Config.ARGB_8888);
-            for (int y = 0; y < 128; y++) {
-                int c = Color.rgb(5 + y / 8, 18 + y / 6, 28 + y / 4);
-                for (int x = 0; x < 64; x++) bm.setPixel(x, y, c);
-            }
-            wallpaper.setImageBitmap(bm);
+            // No custom wallpaper: cosmic-eye glow background shows through
+            wallpaper.setImageBitmap(null);
         }
         int blur = prefs.getInt("blur", 0);
         if (Build.VERSION.SDK_INT >= 31 && blur > 0)
             wallpaper.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(blur, blur, android.graphics.Shader.TileMode.CLAMP));
         else if (Build.VERSION.SDK_INT >= 31) wallpaper.setRenderEffect(null);
-        dimView.setAlpha(prefs.getInt("dim", 45) / 100f);
+        dimView.setAlpha(prefs.getInt("dim", 35) / 100f);
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -1754,7 +1806,7 @@ public class MainActivity extends Activity {
                 readerScroll.setBackgroundColor(Color.BLACK);
                 LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
                 col.setPadding(dp(24), dp(48), dp(24), dp(60));
-                TextView close = pillBtn("✕ Close reader", 0xFF141B24, INK);
+                TextView close = pillBtn("Close reader", 0xFF141B24, INK);
                 close.setOnClickListener(x -> { root.removeView(readerScroll); readerScroll = null; });
                 col.addView(close);
                 TextView title = tv(cur().title, 26, Color.WHITE, true);
@@ -1785,4 +1837,185 @@ public class MainActivity extends Activity {
             cur().web.evaluateJavascript(js, null);
         });
     }
+
+    // Premium stroke vector icons, drawn natively (no glyphs/emoji)
+    static class IconView extends View {
+        static final int MENU=1, SEARCH=2, GHOST=3, PLUS=4, MIC=5, WAVE=6, COMPASS=7,
+            BOOKMARK=8, TOOLS=9, TABS=10, SHIELD=11, STARBURST=12, QR=13, IMAGE=14,
+            DOWNLOAD=15, GRID=16, MORE=17, GEAR=18, CLOSE=19, BACK=20, STAR=21, SPARK=22;
+        int kind, color; final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        IconView(Context c, int kind, int color) {
+            super(c); this.kind = kind; this.color = color;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND); paint.setStrokeJoin(Paint.Join.ROUND);
+        }
+        void setColor(int c) { color = c; invalidate(); }
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight(), u = Math.min(w, h) / 24f;
+            paint.setColor(color); paint.setStrokeWidth(1.9f * u);
+            Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fill.setColor(color); fill.setStyle(Paint.Style.FILL);
+            Path p = new Path();
+            switch (kind) {
+                case MENU:
+                    cv.drawLine(4*u, 9*u, 20*u, 9*u, paint);
+                    cv.drawLine(4*u, 15*u, 15*u, 15*u, paint); break;
+                case SEARCH:
+                    cv.drawCircle(10.5f*u, 10.5f*u, 6.5f*u, paint);
+                    cv.drawLine(15.5f*u, 15.5f*u, 20.5f*u, 20.5f*u, paint); break;
+                case GHOST:
+                    p.moveTo(6*u, 20*u); p.lineTo(6*u, 11*u);
+                    p.cubicTo(6*u, 6*u, 9*u, 3.5f*u, 12*u, 3.5f*u);
+                    p.cubicTo(15*u, 3.5f*u, 18*u, 6*u, 18*u, 11*u);
+                    p.lineTo(18*u, 20*u); p.lineTo(15*u, 17.5f*u); p.lineTo(12*u, 20*u);
+                    p.lineTo(9*u, 17.5f*u); p.close();
+                    cv.drawPath(p, paint);
+                    cv.drawCircle(9.8f*u, 11*u, 1.1f*u, fill);
+                    cv.drawCircle(14.2f*u, 11*u, 1.1f*u, fill); break;
+                case PLUS:
+                    cv.drawLine(12*u, 5*u, 12*u, 19*u, paint);
+                    cv.drawLine(5*u, 12*u, 19*u, 12*u, paint); break;
+                case MIC:
+                    cv.drawRoundRect(new RectF(9*u, 3*u, 15*u, 14*u), 3*u, 3*u, paint);
+                    p.moveTo(5.5f*u, 11*u); p.cubicTo(5.5f*u, 16*u, 8.5f*u, 18*u, 12*u, 18*u);
+                    p.cubicTo(15.5f*u, 18*u, 18.5f*u, 16*u, 18.5f*u, 11*u);
+                    cv.drawPath(p, paint);
+                    cv.drawLine(12*u, 18*u, 12*u, 21*u, paint); break;
+                case WAVE: {
+                    float[] hs = {6, 11, 16, 11, 6};
+                    for (int i = 0; i < 5; i++) {
+                        float x = (5 + i * 3.5f) * u;
+                        cv.drawLine(x, (12 - hs[i]/2f)*u, x, (12 + hs[i]/2f)*u, paint);
+                    } break; }
+                case COMPASS:
+                    cv.drawCircle(12*u, 12*u, 9*u, paint);
+                    p.moveTo(15.5f*u, 8.5f*u); p.lineTo(13.2f*u, 13.2f*u);
+                    p.lineTo(8.5f*u, 15.5f*u); p.lineTo(10.8f*u, 10.8f*u); p.close();
+                    cv.drawPath(p, fill); break;
+                case BOOKMARK:
+                    p.moveTo(7*u, 4*u); p.lineTo(17*u, 4*u); p.lineTo(17*u, 20*u);
+                    p.lineTo(12*u, 16*u); p.lineTo(7*u, 20*u); p.close();
+                    cv.drawPath(p, paint); break;
+                case TOOLS:
+                    cv.drawRoundRect(new RectF(4*u, 4*u, 20*u, 20*u), 5*u, 5*u, paint);
+                    cv.drawLine(9*u, 9*u, 15*u, 15*u, paint);
+                    cv.drawLine(15*u, 9*u, 9*u, 15*u, paint);
+                    cv.drawCircle(12*u, 12*u, 1.2f*u, fill); break;
+                case TABS:
+                    cv.drawRoundRect(new RectF(8*u, 8*u, 20*u, 20*u), 3*u, 3*u, paint);
+                    p.moveTo(16*u, 8*u); p.lineTo(16*u, 6.5f*u);
+                    p.cubicTo(16*u, 5*u, 15*u, 4*u, 13.5f*u, 4*u);
+                    p.lineTo(6.5f*u, 4*u); p.cubicTo(5*u, 4*u, 4*u, 5*u, 4*u, 6.5f*u);
+                    p.lineTo(4*u, 13.5f*u); p.cubicTo(4*u, 15*u, 5*u, 16*u, 6.5f*u, 16*u);
+                    p.lineTo(8*u, 16*u);
+                    cv.drawPath(p, paint); break;
+                case SHIELD:
+                    p.moveTo(12*u, 3*u); p.lineTo(19*u, 5.5f*u); p.lineTo(19*u, 11*u);
+                    p.cubicTo(19*u, 16.5f*u, 16*u, 19.5f*u, 12*u, 21*u);
+                    p.cubicTo(8*u, 19.5f*u, 5*u, 16.5f*u, 5*u, 11*u);
+                    p.lineTo(5*u, 5.5f*u); p.close();
+                    cv.drawPath(p, paint);
+                    p.reset(); p.moveTo(9*u, 11.5f*u); p.lineTo(11.2f*u, 13.7f*u); p.lineTo(15.2f*u, 9.3f*u);
+                    cv.drawPath(p, paint); break;
+                case STARBURST: {
+                    paint.setStrokeWidth(2.6f * u);
+                    for (int i = 0; i < 8; i++) {
+                        double a = i * Math.PI / 4;
+                        cv.drawLine(12*u, 12*u,
+                            (float)(12 + 9 * Math.cos(a))*u, (float)(12 + 9 * Math.sin(a))*u, paint);
+                    } break; }
+                case QR:
+                    cv.drawRoundRect(new RectF(4*u, 4*u, 10*u, 10*u), 1.5f*u, 1.5f*u, paint);
+                    cv.drawRoundRect(new RectF(14*u, 4*u, 20*u, 10*u), 1.5f*u, 1.5f*u, paint);
+                    cv.drawRoundRect(new RectF(4*u, 14*u, 10*u, 20*u), 1.5f*u, 1.5f*u, paint);
+                    cv.drawCircle(7*u, 7*u, 1.3f*u, fill);
+                    cv.drawCircle(17*u, 7*u, 1.3f*u, fill);
+                    cv.drawCircle(7*u, 17*u, 1.3f*u, fill);
+                    cv.drawLine(14*u, 14*u, 20*u, 14*u, paint);
+                    cv.drawLine(17*u, 14*u, 17*u, 20*u, paint);
+                    cv.drawLine(14*u, 20*u, 20*u, 20*u, paint); break;
+                case IMAGE:
+                    cv.drawRoundRect(new RectF(3.5f*u, 5*u, 20.5f*u, 19*u), 3*u, 3*u, paint);
+                    cv.drawCircle(8.5f*u, 10*u, 1.6f*u, fill);
+                    p.moveTo(4*u, 17*u); p.lineTo(10*u, 12*u); p.lineTo(14*u, 15.5f*u);
+                    p.lineTo(17*u, 13*u); p.lineTo(20*u, 16*u);
+                    cv.drawPath(p, paint); break;
+                case DOWNLOAD:
+                    cv.drawLine(12*u, 4*u, 12*u, 15*u, paint);
+                    p.moveTo(7*u, 11*u); p.lineTo(12*u, 16*u); p.lineTo(17*u, 11*u);
+                    cv.drawPath(p, paint);
+                    cv.drawLine(5*u, 20*u, 19*u, 20*u, paint); break;
+                case GRID:
+                    cv.drawRoundRect(new RectF(4*u, 4*u, 10.5f*u, 10.5f*u), 2*u, 2*u, paint);
+                    cv.drawRoundRect(new RectF(13.5f*u, 4*u, 20*u, 10.5f*u), 2*u, 2*u, paint);
+                    cv.drawRoundRect(new RectF(4*u, 13.5f*u, 10.5f*u, 20*u), 2*u, 2*u, paint);
+                    cv.drawRoundRect(new RectF(13.5f*u, 13.5f*u, 20*u, 20*u), 2*u, 2*u, paint); break;
+                case MORE:
+                    cv.drawCircle(5*u, 12*u, 1.6f*u, fill);
+                    cv.drawCircle(12*u, 12*u, 1.6f*u, fill);
+                    cv.drawCircle(19*u, 12*u, 1.6f*u, fill); break;
+                case GEAR: {
+                    cv.drawCircle(12*u, 12*u, 3.2f*u, paint);
+                    for (int i = 0; i < 8; i++) {
+                        double a = i * Math.PI / 4;
+                        cv.drawLine((float)(12 + 5.6*Math.cos(a))*u, (float)(12 + 5.6*Math.sin(a))*u,
+                            (float)(12 + 8.4*Math.cos(a))*u, (float)(12 + 8.4*Math.sin(a))*u, paint);
+                    } break; }
+                case CLOSE:
+                    cv.drawLine(6*u, 6*u, 18*u, 18*u, paint);
+                    cv.drawLine(18*u, 6*u, 6*u, 18*u, paint); break;
+                case BACK:
+                    p.moveTo(15*u, 5*u); p.lineTo(8*u, 12*u); p.lineTo(15*u, 19*u);
+                    cv.drawPath(p, paint); break;
+                case STAR: {
+                    for (int i = 0; i < 10; i++) {
+                        double a = -Math.PI/2 + i * Math.PI/5;
+                        float r = (i % 2 == 0 ? 9f : 3.8f) * u;
+                        float x = 12*u + (float)(r * Math.cos(a));
+                        float y = 12*u + (float)(r * Math.sin(a));
+                        if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
+                    }
+                    p.close(); cv.drawPath(p, paint); break; }
+                case SPARK:
+                    p.moveTo(12*u, 3*u); p.cubicTo(13*u, 8*u, 16*u, 11*u, 21*u, 12*u);
+                    p.cubicTo(16*u, 13*u, 13*u, 16*u, 12*u, 21*u);
+                    p.cubicTo(11*u, 16*u, 8*u, 13*u, 3*u, 12*u);
+                    p.cubicTo(8*u, 11*u, 11*u, 8*u, 12*u, 3*u);
+                    cv.drawPath(p, fill); break;
+            }
+        }
+    }
+
+    // Default vibrant cosmic-eye background from the preview (emerald glow + iris + stars)
+    static class CosmicView extends View {
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        CosmicView(Context c) { super(c); }
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            if (w == 0 || h == 0) return;
+            paint.setShader(new RadialGradient(w*0.5f, h*0.44f, h*0.68f,
+                new int[]{0xFF14402F, 0xFF0B2420, 0xFF081014, 0xFF040507},
+                new float[]{0f, 0.35f, 0.75f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawRect(0, 0, w, h, paint);
+            float cx = w*0.5f, cy = h*0.40f, irisR = Math.min(w, h)*0.34f;
+            paint.setShader(new RadialGradient(cx, cy, irisR,
+                new int[]{0xE6DCFFE1, 0xC74ADE80, 0x7A10B981, 0x40064E3B, 0x00000000},
+                new float[]{0f, 0.25f, 0.55f, 0.82f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawCircle(cx, cy, irisR, paint);
+            paint.setShader(new RadialGradient(cx-irisR*0.25f, cy-irisR*0.1f, irisR*0.78f,
+                new int[]{0x85D9F99D, 0x2E34D399, 0x00000000},
+                new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            cv.drawCircle(cx, cy, irisR*0.78f, paint);
+            paint.setShader(null);
+            // sparkles (fixed pseudo-random positions)
+            java.util.Random rnd = new java.util.Random(42);
+            for (int i = 0; i < 46; i++) {
+                float x = rnd.nextFloat()*w, y = rnd.nextFloat()*h;
+                float r = 0.8f + rnd.nextFloat()*2.0f;
+                paint.setColor(Color.argb(70 + rnd.nextInt(150), 210, 255, 230));
+                cv.drawCircle(x, y, r, paint);
+            }
+        }
+    }
+
 }
