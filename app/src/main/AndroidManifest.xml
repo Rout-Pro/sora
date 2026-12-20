@@ -17,12 +17,40 @@
    android:hardwareAccelerated="true" android:usesCleartextTraffic="true" android:allowBackup="false"
    android:theme="@style/Theme.Sora" android:supportsRtl="true" android:resizeableActivity="true">
   <activity android:name=".MainActivity" android:exported="true"
+    android:launchMode="singleTask"
     android:supportsPictureInPicture="true"
     android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
     android:windowSoftInputMode="adjustNothing">
-   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-   <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/>
-    <data android:scheme="http"/><data android:scheme="https"/></intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.MAIN"/>
+    <category android:name="android.intent.category.LAUNCHER"/>
+    <category android:name="android.intent.category.APP_BROWSER"/>
+   </intent-filter>
+   <!-- Default browser: Origin Island Copy & Go link detection -->
+   <intent-filter>
+    <action android:name="android.intent.action.VIEW"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <category android:name="android.intent.category.BROWSABLE"/>
+    <data android:scheme="http"/>
+    <data android:scheme="https"/>
+   </intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.VIEW"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <category android:name="android.intent.category.BROWSABLE"/>
+    <data android:scheme="http" android:mimeType="text/html"/>
+    <data android:scheme="https" android:mimeType="text/html"/>
+    <data android:scheme="http" android:mimeType="text/plain"/>
+    <data android:scheme="https" android:mimeType="text/plain"/>
+    <data android:scheme="http" android:mimeType="application/xhtml+xml"/>
+    <data android:scheme="https" android:mimeType="application/xhtml+xml"/>
+   </intent-filter>
+   <!-- Share link to Sora -->
+   <intent-filter android:label="Open in Sora">
+    <action android:name="android.intent.action.SEND"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <data android:mimeType="text/plain"/>
+   </intent-filter>
   </activity>
   <service android:name=".MediaService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
  </application>
