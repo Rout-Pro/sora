@@ -44,6 +44,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
@@ -115,7 +116,8 @@ public class MainActivity extends Activity {
     static final String DESKTOP_UA =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
     static final String AI_KEY_ALIAS = "sora_ai_key";
-    static final int REQ_VOICE = 42, REQ_FILE = 44, REQ_PERM = 45, REQ_QR = 46, REQ_BG_VIDEO = 47;
+    static final int REQ_VOICE = 42, REQ_FILE = 44, REQ_PERM = 45, REQ_QR = 46, REQ_BG_VIDEO = 47,
+        REQ_BACKUP_EXPORT = 48, REQ_BACKUP_IMPORT = 49;
 
     /** Ad hosts, reused from the previous native build. Suffix-matched. */
     static final HashSet<String> AD_HOSTS = new HashSet<>(Arrays.asList("doubleclick.net","googlesyndication.com","googleadservices.com","adservice.google.com","ads.google.com",
@@ -199,12 +201,18 @@ public class MainActivity extends Activity {
                     boolean r = cb.onCreateActionMode(mode, menu);
                     menu.add(0, 0x5101, 0, "Ask Sora");
                     menu.add(0, 0x5102, 1, "Translate");
+                    menu.add(0, 0x5103, 2, "Clip to Notes");
                     return r;
                 }
                 @Override public boolean onPrepareActionMode(ActionMode mode, Menu menu) {
                     return cb.onPrepareActionMode(mode, menu);
                 }
                 @Override public boolean onActionItemClicked(ActionMode mode, MenuItem item) {
+                    if (item.getItemId() == 0x5103) {
+                        mode.finish();
+                        if (drop != null) drop.clipSelection();
+                        return true;
+                    }
                     if (item.getItemId() == 0x5101 || item.getItemId() == 0x5102) {
                         final boolean translate = item.getItemId() == 0x5102;
                         mode.finish();
@@ -256,6 +264,11 @@ public class MainActivity extends Activity {
     Tab snifferForTab;
     SecureKeys secureKeys;
     UpgradeFeatures features;
+    DropFeatures drop;
+    boolean barsHidden = false;
+    boolean pwPillVisible = false;
+    String pendingAction = null;
+    Object backCallback;
     SoraAIEngine aiEngine;
     final SoraWebEngine webEngine = new SoraWebEngine();
     final java.util.concurrent.atomic.AtomicInteger suggestGen =
@@ -329,6 +342,8 @@ public class MainActivity extends Activity {
         loadShieldAsync();
         downloadEngine = new DownloadEngine(this, prefs, () -> runOnUiThread(this::syncSoon));
         features = new UpgradeFeatures(this);
+        drop = new DropFeatures(this);
+        drop.refreshNotes("");
         features.refreshOfflineCache("");
         seedDefaults();
 
@@ -415,15 +430,30 @@ public class MainActivity extends Activity {
         handler.postDelayed(() -> features.archiveCheck(), 3000);
         preconnectSpeedDial();
         scheduleDownloadPoll();
+        drop.registerBattery();
+        prefer120Hz();
+        registerPredictiveBack();
+        pendingAction = getIntent() == null ? null
+            : getIntent().getStringExtra("soraAction");
 
         String intentUrl = intentUrl(getIntent());
+        if (intentUrl != null && maybeMiniBrowser(getIntent(), intentUrl)) {
+            finish();
+            return;
+        }
         if (intentUrl != null) loadIn(cur(), intentUrl);
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        String act = intent == null ? null : intent.getStringExtra("soraAction");
+        if (act != null) {
+            pendingAction = act;
+            if (uiReady) runPendingAction();
+        }
         String url = intentUrl(intent);
+        if (url != null && maybeMiniBrowser(intent, url)) return;
         if (url != null && !tabs.isEmpty()) {
             Tab t = createTab(false);
             active = tabs.indexOf(t);
@@ -443,6 +473,94 @@ public class MainActivity extends Activity {
         if (d == null) return null;
         String s = d.toString();
         return (s.startsWith("http://") || s.startsWith("https://")) ? s : null;
+    }
+
+    boolean miniBrowserOn() { return prefs.getBoolean("miniBrowser", false); }
+    boolean autoHideBarsOn() { return prefs.getBoolean("autoHideBars", true); }
+
+    /** External VIEW links open in the floating sheet when enabled. */
+    boolean maybeMiniBrowser(Intent intent, String url) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction()))
+            return false;
+        if (!miniBrowserOn() || intent.getBooleanExtra("forceFull", false))
+            return false;
+        Intent mini = new Intent(this, MiniBrowserActivity.class)
+            .putExtra("url", url);
+        startActivity(mini);
+        return true;
+    }
+
+    void runPendingAction() {
+        if (pendingAction == null) return;
+        String act = pendingAction;
+        pendingAction = null;
+        switch (act) {
+            case "search":
+                navTab = 0; screen = cur().home ? "home" : "webpage";
+                evalUi("window.focusComposer && focusComposer()");
+                break;
+            case "voice": voiceSearch(); break;
+            case "qr": qrScan(); break;
+            case "incognito": toggleIncognito(); break;
+            case "downloads":
+                evalUi("window.switchNavTab && switchNavTab(2)");
+                break;
+            default: break;
+        }
+        refreshTabVisibility();
+        sync();
+    }
+
+    /** Ask the display for its highest refresh rate (90/120Hz panels). */
+    void prefer120Hz() {
+        try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                android.view.Display display = getWindowManager().getDefaultDisplay();
+                android.view.Display.Mode best = null;
+                for (android.view.Display.Mode m : display.getSupportedModes()) {
+                    if (best == null || m.getRefreshRate() > best.getRefreshRate())
+                        best = m;
+                }
+                if (best != null && best.getRefreshRate() > 60f) {
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.preferredDisplayModeId = best.getModeId();
+                    if (Build.VERSION.SDK_INT >= 30)
+                        lp.preferredRefreshRate = best.getRefreshRate();
+                    getWindow().setAttributes(lp);
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /** Android 13+ predictive back, via reflection for older devices. */
+    void registerPredictiveBack() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        try {
+            Class<?> cbClass = Class.forName("android.window.OnBackInvokedCallback");
+            Object cb = java.lang.reflect.Proxy.newProxyInstance(
+                getClassLoader(), new Class<?>[]{cbClass},
+                (proxy, method, args) -> {
+                    if (method.getName().equals("onBackInvoked")) handleBack();
+                    return null;
+                });
+            backCallback = cb;
+            Object dispatcher = getClass().getMethod("getOnBackInvokedDispatcher")
+                .invoke(this);
+            dispatcher.getClass().getMethod("registerOnBackInvokedCallback",
+                int.class, cbClass).invoke(dispatcher, 0, cb);
+        } catch (Exception ignored) {}
+    }
+
+    void unregisterPredictiveBack() {
+        if (Build.VERSION.SDK_INT < 33 || backCallback == null) return;
+        try {
+            Class<?> cbClass = Class.forName("android.window.OnBackInvokedCallback");
+            Object dispatcher = getClass().getMethod("getOnBackInvokedDispatcher")
+                .invoke(this);
+            dispatcher.getClass().getMethod("unregisterOnBackInvokedCallback",
+                cbClass).invoke(dispatcher, backCallback);
+        } catch (Exception ignored) {}
+        backCallback = null;
     }
 
     static String extractUrl(String text) {
@@ -525,7 +643,10 @@ public class MainActivity extends Activity {
     void layoutPageBox() {
         if (pageBox == null) return;
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
-        lp.setMargins(0, statusInset + dp(60), 0, navInset + dp(68));
+        if (barsHidden && pageVisible())
+            lp.setMargins(0, statusInset, 0, navInset);
+        else
+            lp.setMargins(0, statusInset + dp(60), 0, navInset + dp(68));
         pageBox.setLayoutParams(lp);
     }
 
@@ -561,7 +682,8 @@ public class MainActivity extends Activity {
             if (pageVisible() && !uiOverlay && cur().web != null) {
                 float y = ev.getY();
                 int top = statusInset + dp(60);
-                int reserve = (features != null && features.readBarVisible) ? 302 : 232;
+                int reserve = ((features != null && features.readBarVisible) ? 302 : 232)
+                    + (pwPillVisible ? 76 : 0);
                 int bottom = root.getHeight() - navInset - dp(reserve);
                 if (imePx > 0) bottom = Math.min(bottom, root.getHeight() - imePx - dp(140));
                 if (y > top && y < bottom) routingToPage = true;
@@ -641,6 +763,7 @@ public class MainActivity extends Activity {
                 if (lastKbDp > 0)
                     evalUi("window.nativeKeyboard && nativeKeyboard(" + lastKbDp + ")");
                 sync();
+                runPendingAction();
                 break;
             case "uiState": {
                 boolean overlay = boolVal(p, "overlay", false);
@@ -843,8 +966,58 @@ public class MainActivity extends Activity {
                 features.refreshOfflineCache(p.optString("q", "")); break;
             case "offlineOpen": features.offlineOpen(p.optLong("id", -1)); break;
             case "offlineDelete": features.offlineDelete(p.optLong("id", -1)); break;
+            case "dropToggle": drop.toggleDrop(); break;
+            case "dropSheet": drop.showDropSheet(); break;
+            case "dropSendTab": drop.sendTabToDrop(); break;
+            case "dropSendClipboard": drop.sendClipboardToDrop(); break;
+            case "pwFill": drop.pwFill(); break;
+            case "pwGenerateFill": drop.pwGenerateFill(); break;
+            case "pwSaveDecision":
+                drop.pwSaveDecision(p.optString("decision", "dismiss")); break;
+            case "pwAction":
+                drop.pwAction(p.optLong("id", -1), p.optString("action", "")); break;
+            case "pwPill": pwPillVisible = boolVal(p, "visible", false); break;
+            case "clipPage": drop.clipPage(); break;
+            case "noteCreate":
+                drop.noteCreate(p.optString("title", ""), p.optString("body", ""));
+                break;
+            case "noteAction":
+                drop.noteAction(p.optLong("id", -1), p.optString("action", ""));
+                break;
+            case "notesSearch": drop.refreshNotes(p.optString("q", "")); break;
+            case "siteControls": drop.showSiteSheet(); break;
+            case "siteSet": {
+                Object v = p.opt("value");
+                drop.siteSet(p.optString("key", ""), v);
+                break;
+            }
+            case "clearSiteData": drop.clearSiteData(); break;
+            case "devTools": drop.devOpen(); break;
+            case "devSource": drop.devSource(); break;
+            case "devEval": drop.devEval(p.optString("code", "")); break;
+            case "backupExport": backupExport(); break;
+            case "backupImport": backupImport(); break;
             default: break;
         }
+    }
+
+    void backupExport() {
+        try {
+            Intent in = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/octet-stream")
+                .putExtra(Intent.EXTRA_TITLE, "sora-backup.sorabackup");
+            startActivityForResult(in, REQ_BACKUP_EXPORT);
+        } catch (Exception e) { uiToast("No file picker found"); }
+    }
+
+    void backupImport() {
+        try {
+            Intent in = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+            startActivityForResult(in, REQ_BACKUP_IMPORT);
+        } catch (Exception e) { uiToast("No file picker found"); }
     }
 
     void loadUrlAction(JSONObject p) {
@@ -999,7 +1172,7 @@ public class MainActivity extends Activity {
                 boolean on = boolVal(p, "value", true);
                 e.putBoolean("forceDark", on);
                 e.apply();
-                for (Tab t : tabs) if (t.web != null) applyForceDark(t.web);
+                for (Tab t : tabs) if (t.web != null) applyForceDark(t.web, t);
                 if (!cur().home && cur().web != null) cur().web.reload();
                 sync();
                 return;
@@ -1053,6 +1226,26 @@ public class MainActivity extends Activity {
             case "translateTarget":
                 e.putString("translateTarget", p.optString("value", "auto"));
                 break;
+            case "miniBrowser":
+                e.putBoolean("miniBrowser", boolVal(p, "value", false));
+                break;
+            case "autoHideBars": {
+                boolean on = boolVal(p, "value", true);
+                e.putBoolean("autoHideBars", on);
+                e.apply();
+                if (!on && barsHidden) setBarsHidden(false);
+                sync();
+                return;
+            }
+            case "antiFingerprint":
+                e.putBoolean("antiFingerprint", boolVal(p, "value", false));
+                break;
+            case "batteryVideoSaver":
+                e.putBoolean("batteryVideoSaver", boolVal(p, "value", true));
+                e.apply();
+                drop.registerBatteryCheckOnly();
+                sync();
+                return;
             case "aiCard":
                 e.putBoolean("aiCard", boolVal(p, "value", false));
                 break;
@@ -1120,6 +1313,9 @@ public class MainActivity extends Activity {
             d.put("bookmarks", jsonArr("bookmarkFolders"));
             d.put("archivedTabs", features.archivedJson());
             d.put("offlineLibrary", features.offlineCache);
+            d.put("notes", drop.notesCache);
+            d.put("passwords", drop.passwordsMasked());
+            d.put("drop", drop.dropStateJson());
             d.put("speedDial", jsonArr("speedDial"));
             JSONArray allDl = downloadEngine.toJson();
             JSONArray dmDl = downloadsJson();
@@ -1163,6 +1359,10 @@ public class MainActivity extends Activity {
             s.put("ttsLang", prefs.getString("ttsLang", "auto"));
             s.put("translateTarget", prefs.getString("translateTarget", "auto"));
             s.put("translated", features.translated);
+            s.put("miniBrowser", miniBrowserOn());
+            s.put("autoHideBars", autoHideBarsOn());
+            s.put("antiFingerprint", drop.antiFpOn());
+            s.put("batteryVideoSaver", drop.batterySaverOn());
             int hot = 0, frozen = 0;
             for (Tab t : tabs) {
                 if (t.web != null) hot++;
@@ -1347,12 +1547,23 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(true);
         s.setUserAgentString(desktopOn() ? DESKTOP_UA : cleanMobileUa(s));
-        applyForceDark(w);
+        applyForceDark(w, t);
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(w, !t.incognito);
         w.setWebViewClient(new SoraClient(t));
         w.setWebChromeClient(new SoraChrome(t));
+        if (!t.incognito)
+            w.addJavascriptInterface(drop.new PageBridge(t), "SoraPage");
+        drop.applySiteSettings(t);
+        final int[] lastScroll = {0};
+        w.setOnScrollChangeListener((v, sx, sy, osx, osy) -> {
+            if (t != cur() || t.home || !autoHideBarsOn() || uiOverlay) return;
+            int dy = sy - lastScroll[0];
+            if (sy < dp(40)) setBarsHidden(false);
+            else if (dy > dp(14)) { setBarsHidden(true); lastScroll[0] = sy; }
+            else if (dy < -dp(14)) { setBarsHidden(false); lastScroll[0] = sy; }
+        });
         w.setDownloadListener((url, ua, cd, mime, len) ->
             enqueueDownload(url, "", ua, cd, mime, t));
         pageBox.addView(w, new FrameLayout.LayoutParams(-1, -1));
@@ -1370,8 +1581,9 @@ public class MainActivity extends Activity {
         return ua;
     }
 
-    void applyForceDark(WebView w) {
-        boolean on = forceDarkOn();
+    void applyForceDark(WebView w, Tab t) {
+        boolean on = drop != null ? drop.siteDarkOn(hostOf(t == null ? null : t.url))
+            : forceDarkOn();
         try {
             Method m = WebSettings.class.getMethod("setForceDark", int.class);
             m.invoke(w.getSettings(), on ? 2 : 0); // FORCE_DARK_ON / OFF
@@ -1394,6 +1606,7 @@ public class MainActivity extends Activity {
     }
 
     void loadIn(Tab t, String url) {
+        url = drop.stripTracking(url);
         if (t.hibernated || t.web == null) wakeTab(t);
         if (!t.incognito)
             t.web.getSettings().setCacheMode(SoraWebEngine.isOnline(this)
@@ -1408,10 +1621,19 @@ public class MainActivity extends Activity {
         t.lastActive = System.currentTimeMillis();
         active = tabs.indexOf(t);
         navTab = 0; screen = "webpage";
+        setBarsHidden(false);
+        drop.applySiteSettings(t);
         refreshTabVisibility();
         t.web.loadUrl(url);
         enforceTabPool();
         sync();
+    }
+
+    void setBarsHidden(boolean hide) {
+        if (barsHidden == hide) return;
+        barsHidden = hide;
+        layoutPageBox();
+        if (uiReady) evalUi("window.nativeBars && nativeBars(" + hide + ")");
     }
 
     void scheduleHibernation() {
@@ -1499,6 +1721,7 @@ public class MainActivity extends Activity {
             }
             if (req.isForMainFrame()) return null;
             if (whitelist().contains(hostOf(tab.url))) return null;
+            drop.logNetwork(tab, url, false);
             boolean tracker = isTrackerHost(host);
             boolean block = (adblockOn() && (shieldHost(host) || shieldPattern(lower)))
                 || (trackerOn() && tracker);
@@ -1510,6 +1733,7 @@ public class MainActivity extends Activity {
                 blockedTotal++;
                 prefs.edit().putLong("blocked", blockedTotal).apply();
             }
+            drop.logNetwork(tab, url, true);
             runOnUiThread(MainActivity.this::syncSoon);
             return new WebResourceResponse("text/plain", "utf-8",
                 new ByteArrayInputStream(new byte[0]));
@@ -1524,6 +1748,13 @@ public class MainActivity extends Activity {
                     || lower.startsWith("about:") || lower.startsWith("data:")
                     || lower.startsWith("blob:")) {
                 String host = req.getUrl() == null ? "" : req.getUrl().getHost();
+                if (req.isForMainFrame()) {
+                    String stripped = drop.stripTracking(url);
+                    if (!stripped.equals(url)) {
+                        v.loadUrl(stripped);
+                        return true;
+                    }
+                }
                 if (req.isForMainFrame() && adblockOn() && shieldHost(host)
                         && !whitelist().contains(hostOf(tab.url))
                         && !host.equals(hostOf(tab.url))) {
@@ -1564,6 +1795,8 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onPageStarted(WebView v, String url, Bitmap fav) {
+            drop.injectAntiFingerprint(v);
+            if (tab == cur()) setBarsHidden(false);
             if (!url.equals(tab.url)) { tab.sniffed = ""; tab.streams.clear(); }
             tab.url = url;
             tab.home = false;
@@ -1592,9 +1825,11 @@ public class MainActivity extends Activity {
             if (title != null && !title.isEmpty()) tab.title = title;
             injectShieldCosmetics(v);
             injectUserscripts(v);
+            drop.injectAntiFingerprint(v);
+            drop.injectPasswordWatch(tab);
             extractThemeColor(v, tab);
             extractDomStreams(v, tab);
-            if (forceDarkOn()) injectForceDarkCss(v);
+            if (drop.siteDarkOn(hostOf(url))) injectForceDarkCss(v);
             if (!tab.incognito && url != null && url.startsWith("http"))
                 addHistory(tab.title, url);
             if (tab == cur()) syncSoon();
@@ -1633,6 +1868,12 @@ public class MainActivity extends Activity {
     class SoraChrome extends WebChromeClient {
         final Tab tab;
         SoraChrome(Tab t) { tab = t; }
+
+        @Override public boolean onConsoleMessage(ConsoleMessage msg) {
+            drop.logConsole(tab, msg.messageLevel() + ": " + msg.message()
+                + " (" + msg.sourceId() + ":" + msg.lineNumber() + ")");
+            return true;
+        }
 
         @Override public void onProgressChanged(WebView v, int p) {
             if (tab == cur()) uiProgress(p);
@@ -1683,6 +1924,16 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onPermissionRequest(PermissionRequest req) {
+            String host = hostOf(tab.url);
+            for (String r : req.getResources()) {
+                String key = PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)
+                    ? "mic" : PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)
+                    ? "camera" : null;
+                if (key != null && drop.siteStr(host, key, "ask").equals("block")) {
+                    req.deny();
+                    return;
+                }
+            }
             // WebRTC: grant mic/camera only with the Android runtime permission.
             List<String> need = new ArrayList<>();
             for (String r : req.getResources()) {
@@ -1705,6 +1956,9 @@ public class MainActivity extends Activity {
         @Override public void onGeolocationPermissionsShowPrompt(
                 String origin, GeolocationPermissions.Callback cb) {
             if (tab.incognito) { cb.invoke(origin, false, false); return; }
+            String geo = drop.siteStr(hostOf(origin), "geo", "ask");
+            if (geo.equals("allow")) { cb.invoke(origin, true, false); return; }
+            if (geo.equals("block")) { cb.invoke(origin, false, false); return; }
             new AlertDialog.Builder(MainActivity.this)
                 .setTitle("Share location?")
                 .setMessage(hostOf(origin) + " wants your location.")
@@ -2894,6 +3148,12 @@ public class MainActivity extends Activity {
                     }
                 });
             }).start();
+        } else if (req == REQ_BACKUP_EXPORT && res == RESULT_OK && data != null
+                && data.getData() != null) {
+            drop.writeBackup(data.getData());
+        } else if (req == REQ_BACKUP_IMPORT && res == RESULT_OK && data != null
+                && data.getData() != null) {
+            drop.readBackup(data.getData());
         } else if (req == REQ_FILE) {
             if (fileCb != null) {
                 Uri[] uris = null;
@@ -2925,7 +3185,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    @Override public void onBackPressed() {
+    @Override public void onBackPressed() { handleBack(); }
+
+    void handleBack() {
         if (features != null && features.vaultViewerOpen) {
             features.closeVaultViewer(); return;
         }
@@ -2951,8 +3213,10 @@ public class MainActivity extends Activity {
             screen = "home";
             refreshTabVisibility();
             sync();
+        } else if (barsHidden) {
+            setBarsHidden(false);
         } else {
-            super.onBackPressed();
+            finish();
         }
     }
 
@@ -2965,6 +3229,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         if (features != null) features.vaultLock();
+        if (uiReady) evalUi("window.nativeVisibility && nativeVisibility(false)");
         if (!bgAudioOn())
             for (Tab t : tabs) if (t.web != null) t.web.onPause();
         super.onPause();
@@ -2976,10 +3241,16 @@ public class MainActivity extends Activity {
             evalUi("window.closeVaultSheet && closeVaultSheet()");
         for (Tab t : tabs) if (t.web != null) t.web.onResume();
         if (uiWeb != null) uiWeb.onResume();
+        if (uiReady) evalUi("window.nativeVisibility && nativeVisibility(true)");
+        if (drop != null) drop.registerBatteryCheckOnly();
         handler.postDelayed(this::checkClipboard, 600);
     }
 
     @Override protected void onDestroy() {
+        unregisterPredictiveBack();
+        if (drop != null) drop.destroy();
+        if (aiEngine != null) aiEngine.cancel();
+        bgPool.shutdownNow();
         if (features != null) features.destroyTts();
         handler.removeCallbacksAndMessages(null);
         stopService(new Intent(this, MediaService.class));
