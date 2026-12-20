@@ -976,6 +976,18 @@
     <div id="modal-backdrop" onclick="closeModal()"></div>
     <div id="center-modal" class="liquid-glass"></div>
 
+    <!-- SMART CLIPBOARD PILL -->
+    <div id="clipboard-pill" class="liquid-glass" style="position:fixed;left:16px;right:16px;bottom:calc(196px + env(safe-area-inset-bottom,0px));z-index:28;border-radius:20px;padding:12px;display:none;">
+      <div style="font-size:11px;color:var(--text-secondary);margin-bottom:4px;">Copied link</div>
+      <div id="clipboard-url" style="font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:10px;"></div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn" style="flex:1;padding:10px;border-radius:99px;background:#F5F4F0;color:#000;font-size:13px;font-weight:600;" onclick="clipboardAction('clipboardOpen')">Open Link</button>
+        <button type="button" class="btn liquid-pill" style="flex:1;padding:10px;border-radius:99px;font-size:13px;color:var(--accent);" onclick="clipboardAction('clipboardDownload')">↓ Download Video</button>
+        <button type="button" class="btn liquid-pill" style="width:40px;border-radius:99px;" onclick="hideClipboard()">✕</button>
+      </div>
+    </div>
+    <div id="burn-overlay" style="position:fixed;inset:0;z-index:40;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 80%,rgba(255,120,40,.85),rgba(255,40,40,.45) 45%,transparent 75%);transition:opacity .45s ease;"></div>
+
     <!-- TOAST -->
     <div id="toast" class="liquid-pill"></div>
   </div>
@@ -1034,7 +1046,7 @@
     // Shield & Downloads
     adBlock: true,
     trackerBlock: true,
-    cookieAutoBlock: true,
+    cookieAutoBlock: true, doh:'off', usSpeed:false, usSkip:true, usReader:false, usScrollbar:true, shieldHosts:0, siteWhitelisted:false, siteHost:'', splitActive:false,
     adsBlocked: 0,
     trackersBlocked: 0,
     dataSavedMb: 0,
@@ -1532,6 +1544,10 @@
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('pip',{});">Picture in Picture</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); document.getElementById('find-bar').classList.add('show'); document.getElementById('find-input').focus(); overlaySync();">Find in Page</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('bookmark',{});">Bookmark Page</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('splitScreen',{});">${state.splitActive?'Close Split Screen':'Split Screen (dual tabs)'}</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('savePdf',{});">Save as PDF (offline)</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('whitelistSite',{});">${state.siteWhitelisted?'Shield ON for this site':'Shield OFF for this site'}</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,80,80,0.14);color:#FCA5A5;font-size:13.5px;" onclick="closeBottomSheet(); bridge('burn',{});">🔥 Burn — close all &amp; clear</button>
       </div>
     `);
   }
@@ -1644,6 +1660,7 @@
           </div>
           <h1 style="font-size:22px;font-weight:600;margin-bottom:8px;">Incognito</h1>
           <p style="font-size:13.5px;line-height:1.5;color:rgba(245,244,240,0.65);max-width:260px;">Incognito tabs stay out of your history and search.</p>
+          <button type="button" class="btn liquid-pill" style="margin-top:16px;padding:8px 16px;border-radius:99px;font-size:12.5px;color:#FCA5A5;" onclick="bridge('burn',{})">🔥 Burn everything</button>
         </div>
       `;
     }
@@ -1711,11 +1728,27 @@
             <div style="display:flex;justify-content:space-between;align-items:center;"><span>AdBlock Engine</span><button type="button" class="btn toggle-track ${state.adBlock?'on':''}" onclick="state.adBlock=!state.adBlock; bridge('setting',{key:'adblock',value:state.adBlock}); render();"><span class="toggle-thumb"></span></button></div>
             <div style="display:flex;justify-content:space-between;align-items:center;"><span>Tracker Blocker</span><button type="button" class="btn toggle-track ${state.trackerBlock?'on':''}" onclick="state.trackerBlock=!state.trackerBlock; bridge('setting',{key:'tracker',value:state.trackerBlock}); render();"><span class="toggle-thumb"></span></button></div>
             <div style="display:flex;justify-content:space-between;align-items:center;"><span>Cookie Auto-Block</span><button type="button" class="btn toggle-track ${state.cookieAutoBlock?'on':''}" onclick="state.cookieAutoBlock=!state.cookieAutoBlock; bridge('setting',{key:'cookieBlock',value:state.cookieAutoBlock}); render();"><span class="toggle-thumb"></span></button></div>
+            <div style="font-size:11px;color:var(--text-secondary);">${state.shieldHosts?state.shieldHosts.toLocaleString()+' ad/tracker domains loaded · ':''}4-layer shield: network + cosmetic + popup + anti-adblock</div>
+            <button type="button" class="btn liquid-pill" style="width:100%;padding:9px;border-radius:12px;font-size:12.5px;" onclick="bridge('whitelistSite',{})">${state.siteHost?(state.siteWhitelisted?'Shield OFF for '+state.siteHost+' — tap to turn ON':'Shield ON for '+state.siteHost+' — tap to whitelist'):'Open a site for per-site shield'}</button>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>Private DNS (DoH)</span>
+              <span style="display:flex;gap:5px;">${['off','adguard','cloudflare'].map(d=>`<button type="button" class="btn ${state.doh===d?'':'liquid-pill'}" style="padding:5px 10px;border-radius:99px;font-size:11px;${state.doh===d?'background:#F5F4F0;color:#000;font-weight:600;':''}" onclick="state.doh='${d}'; bridge('setting',{key:'doh',value:'${d}'}); render();">${d==='off'?'Off':d==='adguard'?'AdGuard':'Cloudflare'}</button>`).join('')}</span></div>
+            <div style="font-size:11px;color:var(--text-secondary);line-height:1.45;">WebView uses the phone's DNS, so DoH is set through Android Private DNS. <button type="button" class="btn" style="color:var(--accent);font-size:11px;padding:0;" onclick="bridge('dohSettings',{})">Open Private DNS settings</button></div>
           </div>
         </div>
 
         <div class="liquid-glass" style="border-radius:24px;padding:16px;">
-          <div style="font-size:14.5px;font-weight:600;margin-bottom:10px;">URL Media Downloader</div>
+          <div style="font-size:14.5px;font-weight:600;margin-bottom:12px;">Userscripts</div>
+          <div style="display:flex;flex-direction:column;gap:10px;font-size:13.5px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Force 2× Speed</span><button type="button" class="btn toggle-track ${state.usSpeed?'on':''}" onclick="state.usSpeed=!state.usSpeed; bridge('setting',{key:'usSpeed',value:state.usSpeed}); render();"><span class="toggle-thumb"></span></button></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Auto-Skip Promos / Popups</span><button type="button" class="btn toggle-track ${state.usSkip?'on':''}" onclick="state.usSkip=!state.usSkip; bridge('setting',{key:'usSkip',value:state.usSkip}); render();"><span class="toggle-thumb"></span></button></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Clean Overlay Reader</span><button type="button" class="btn toggle-track ${state.usReader?'on':''}" onclick="state.usReader=!state.usReader; bridge('setting',{key:'usReader',value:state.usReader}); render();"><span class="toggle-thumb"></span></button></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Dark Scrollbars</span><button type="button" class="btn toggle-track ${state.usScrollbar?'on':''}" onclick="state.usScrollbar=!state.usScrollbar; bridge('setting',{key:'usScrollbar',value:state.usScrollbar}); render();"><span class="toggle-thumb"></span></button></div>
+          </div>
+        </div>
+
+        <div class="liquid-glass" style="border-radius:24px;padding:16px;">
+          <div style="font-size:14.5px;font-weight:600;margin-bottom:10px;">Universal Video Downloader</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px;">Paste any page or video link — Sora finds the stream, shows quality choices, saves to Downloads/Sora.</div>
           <input id="dl-url-input" type="text" placeholder="Paste video URL (YouTube, X, Reel...)" style="width:100%;padding:9px 12px;border-radius:12px;background:rgba(0,0,0,0.4);border:1px solid rgba(255,255,255,0.14);color:#fff;font-size:13px;outline:none;margin-bottom:10px;">
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px;">
             <button type="button" class="btn liquid-pill" style="padding:7px;border-radius:12px;font-size:11.5px;" onclick="startDownload(document.getElementById('dl-url-input').value,'1080p MP4')">1080p MP4</button>
@@ -1727,11 +1760,18 @@
               <div style="background:rgba(0,0,0,0.35);border-radius:12px;padding:10px;">
                 <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px;">
                   <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:8px;">${d.title}</span>
-                  <span style="color:var(--text-secondary);flex-shrink:0;">${d.quality} · ${d.progress}%</span>
+                  <span style="color:var(--text-secondary);flex-shrink:0;">${d.quality||''} · ${d.progress}%${d.speed?' · '+(d.speed/1048576).toFixed(1)+' MB/s':''}</span>
                 </div>
                 <div style="height:5px;border-radius:99px;background:rgba(255,255,255,0.1);overflow:hidden;">
                   <div style="height:100%;background:var(--accent);width:${d.progress}%;transition:width 0.3s ease;"></div>
                 </div>
+                ${d.status?`<div style="font-size:11px;color:var(--text-secondary);margin-top:6px;">${d.status}${d.error?' — '+d.error:''}${d.savedPath?' · '+d.savedPath:''}</div>`:''}
+                ${d.id?`<div style="display:flex;gap:6px;margin-top:8px;">
+                  ${d.status==='Downloading'?`<button type="button" class="btn liquid-pill" style="padding:5px 12px;border-radius:99px;font-size:11px;" onclick="bridge('dlPause',{id:${d.id}})">Pause</button>`:''}
+                  ${d.status==='Paused'?`<button type="button" class="btn liquid-pill" style="padding:5px 12px;border-radius:99px;font-size:11px;color:var(--accent);" onclick="bridge('dlResume',{id:${d.id}})">Resume</button>`:''}
+                  ${d.status==='Failed'||d.status==='Cancelled'?`<button type="button" class="btn liquid-pill" style="padding:5px 12px;border-radius:99px;font-size:11px;color:var(--accent);" onclick="bridge('dlRetry',{id:${d.id}})">Retry</button>`:''}
+                  ${d.status==='Downloading'||d.status==='Paused'?`<button type="button" class="btn liquid-pill" style="padding:5px 12px;border-radius:99px;font-size:11px;color:#FCA5A5;" onclick="bridge('dlCancel',{id:${d.id}})">Cancel</button>`:''}
+                </div>`:''}
               </div>
             `).join('')}
           </div>
@@ -1747,7 +1787,10 @@
       <div style="padding:18px 16px 32px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
           <h1 style="font-size:24px;font-weight:700;">Tabs</h1>
-          <button type="button" class="btn" style="padding:7px 14px;border-radius:99px;background:#F5F4F0;color:#000;font-size:12.5px;font-weight:600;" onclick="createNewTab()">+ New Tab</button>
+          <span style="display:flex;gap:6px;">
+            <button type="button" class="btn liquid-pill" style="padding:7px 12px;border-radius:99px;font-size:12.5px;color:#FCA5A5;" onclick="bridge('burn',{})" aria-label="Burn all tabs">🔥 Burn</button>
+            <button type="button" class="btn" style="padding:7px 14px;border-radius:99px;background:#F5F4F0;color:#000;font-size:12.5px;font-weight:600;" onclick="createNewTab()">+ New Tab</button>
+          </span>
         </div>
         <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:12px;scrollbar-width:none;">
           ${spaces.map(sp => `
@@ -1860,9 +1903,11 @@
         </div>
 
         <div class="liquid-glass" style="border-radius:22px;padding:15px;display:flex;flex-direction:column;gap:10px;">
+          <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:#F5F4F0;color:#000;font-size:13.5px;font-weight:600;" onclick="bridge('defaultBrowser',{})">Set Sora as Default Browser</button>
+          <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.45;">Default browser banne par Origin Island copied link par Sora ka “Open link” dikhayega.</div>
           <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="switchNavTab(2)">Downloads</button>
           <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,80,80,0.14);color:#FCA5A5;font-size:13.5px;" onclick="bridge('clearData',{})">Clear browsing data</button>
-          <div style="font-size:11.5px;color:var(--text-secondary);text-align:center;">Sora Browser 3.0.0 · Liquid Glass hybrid</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);text-align:center;">Sora Browser 3.1.0 · Liquid Glass hybrid</div>
         </div>
       </div>
     `;
@@ -1942,6 +1987,35 @@
     render();
   };
   window.nativeToast=function(m){showToast(m)};
+  let clipboardUrl='';
+  window.nativeClipboard=function(url){
+    clipboardUrl=url;
+    document.getElementById('clipboard-url').textContent=url;
+    document.getElementById('clipboard-pill').style.display='block';
+    overlaySync();
+  };
+  function hideClipboard(){document.getElementById('clipboard-pill').style.display='none';overlaySync();}
+  function clipboardAction(action){hideClipboard();bridge(action,{url:clipboardUrl});}
+  window.nativeQuality=function(streams){
+    openBottomSheet('<div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);margin-bottom:10px;">Choose quality / stream</div>'
+      +'<div style="display:flex;flex-direction:column;gap:6px;">'
+      +streams.map(function(st,i){
+        return '<button type="button" class="btn" style="width:100%;justify-content:space-between;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,0.06);font-size:13.5px;text-align:left;" onclick="closeBottomSheet();bridge(\'downloadChoice\',{url:'+JSON.stringify(st.url)+',title:'+JSON.stringify(st.title)+',quality:'+JSON.stringify(st.kind)+'})">'
+        +'<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px;">'+esc(st.title)+'</span>'
+        +'<span style="color:var(--accent);flex-shrink:0;">↓ '+esc(st.kind)+'</span></button>';
+      }).join('')
+      +'</div><div style="font-size:11px;color:var(--text-secondary);margin-top:10px;">Saved to Downloads/Sora · progress in Origin Island</div>');
+    overlaySync();
+  };
+  window.nativeBurn=function(){
+    const o=document.getElementById('burn-overlay');
+    o.style.opacity='1';
+    setTimeout(()=>{o.style.opacity='0';},650);
+  };
+  window.nativeThemeColor=function(color){
+    document.getElementById('top-bar').style.boxShadow='inset 0 -1px 0 '+color;
+    document.documentElement.style.setProperty('--site-tint',color);
+  };
   window.nativeProgress=function(p){const b=document.getElementById('loading-bar');b.style.opacity=p>=100?'0':'1';b.style.width=p+'%';};
   window.nativeKeyboard=function(px){
     document.documentElement.style.setProperty('--kb-offset',px+'px');
