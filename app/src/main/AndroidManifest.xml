@@ -9,6 +9,7 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
  <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+ <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
  <queries>
   <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH"/></intent>
   <intent><action android:name="com.google.zxing.client.android.SCAN"/></intent>
@@ -20,7 +21,8 @@
     android:launchMode="singleTask"
     android:supportsPictureInPicture="true"
     android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout"
-    android:windowSoftInputMode="adjustNothing">
+    android:windowSoftInputMode="adjustNothing"
+    android:enableOnBackInvokedCallback="true">
    <intent-filter>
     <action android:name="android.intent.action.MAIN"/>
     <category android:name="android.intent.category.LAUNCHER"/>
@@ -51,7 +53,21 @@
     <category android:name="android.intent.category.DEFAULT"/>
     <data android:mimeType="text/plain"/>
    </intent-filter>
+   <meta-data android:name="android.app.shortcuts"
+     android:resource="@xml/shortcuts"/>
   </activity>
+  <activity android:name=".MiniBrowserActivity" android:exported="false"
+    android:theme="@style/Theme.Sora.Mini"
+    android:excludeFromRecents="true"
+    android:configChanges="orientation|screenSize|keyboardHidden"/>
+  <receiver android:name=".SoraWidgetProvider" android:exported="true"
+    android:label="Sora Search">
+   <intent-filter>
+    <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+   </intent-filter>
+   <meta-data android:name="android.appwidget.provider"
+     android:resource="@xml/widget_sora_info"/>
+  </receiver>
   <service android:name=".MediaService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
  </application>
 </manifest>
