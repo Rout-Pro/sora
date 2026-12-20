@@ -331,21 +331,37 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ setup
 
+    /** Run a non-essential startup step; a failure must never crash launch. */
+    void safe(Runnable r) { try { r.run(); } catch (Throwable ignored) {} }
+
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         instance = this;
+        safe(() -> {
+            final Thread.UncaughtExceptionHandler prev =
+                Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+                try {
+                    java.io.StringWriter sw = new java.io.StringWriter();
+                    e.printStackTrace(new java.io.PrintWriter(sw));
+                    getSharedPreferences("sora", MODE_PRIVATE).edit()
+                        .putString("lastCrash", sw.toString()).commit();
+                } catch (Throwable ignored) {}
+                if (prev != null) prev.uncaughtException(t, e);
+            });
+        });
         prefs = getSharedPreferences("sora", MODE_PRIVATE);
-        secureKeys = new SecureKeys(prefs);
-        aiEngine = new SoraAIEngine(secureKeys);
-        blockedTotal = prefs.getLong("blocked", 0);
-        trackersTotal = prefs.getLong("trackersBlocked", 0);
-        loadShieldAsync();
-        downloadEngine = new DownloadEngine(this, prefs, () -> runOnUiThread(this::syncSoon));
+        safe(() -> secureKeys = new SecureKeys(prefs));
+        if (secureKeys == null) secureKeys = new SecureKeys(prefs);
+        safe(() -> aiEngine = new SoraAIEngine(secureKeys));
+        safe(() -> blockedTotal = prefs.getLong("blocked", 0));
+        safe(() -> trackersTotal = prefs.getLong("trackersBlocked", 0));
+        safe(this::loadShieldAsync);
+        safe(() -> downloadEngine = new DownloadEngine(this, prefs,
+            () -> runOnUiThread(this::syncSoon)));
         features = new UpgradeFeatures(this);
         drop = new DropFeatures(this);
-        drop.refreshNotes("");
-        features.refreshOfflineCache("");
-        seedDefaults();
+        safe(this::seedDefaults);
 
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
@@ -425,23 +441,28 @@ public class MainActivity extends Activity {
 
         uiWeb.loadUrl("file:///android_asset/ui/index.html");
 
-        if (bgAudioOn()) startMediaService();
-        scheduleHibernation();
-        handler.postDelayed(() -> features.archiveCheck(), 3000);
-        preconnectSpeedDial();
-        scheduleDownloadPoll();
-        drop.registerBattery();
-        prefer120Hz();
-        registerPredictiveBack();
+        safe(() -> { if (bgAudioOn()) startMediaService(); });
+        safe(this::scheduleHibernation);
+        handler.postDelayed(() -> safe(() -> drop.refreshNotes("")), 900);
+        handler.postDelayed(() -> safe(() -> features.refreshOfflineCache("")), 1100);
+        handler.postDelayed(() -> safe(() -> features.archiveCheck()), 3000);
+        safe(this::preconnectSpeedDial);
+        safe(this::scheduleDownloadPoll);
+        safe(() -> drop.registerBattery());
+        safe(this::prefer120Hz);
+        safe(this::registerPredictiveBack);
         pendingAction = getIntent() == null ? null
             : getIntent().getStringExtra("soraAction");
 
-        String intentUrl = intentUrl(getIntent());
-        if (intentUrl != null && maybeMiniBrowser(getIntent(), intentUrl)) {
-            finish();
-            return;
+        String intentUrl = null;
+        try { intentUrl = intentUrl(getIntent()); } catch (Throwable ignored) {}
+        if (intentUrl != null) {
+            final String iu = intentUrl;
+            safe(() -> {
+                if (maybeMiniBrowser(getIntent(), iu)) { finish(); return; }
+                if (!tabs.isEmpty()) loadIn(cur(), iu);
+            });
         }
-        if (intentUrl != null) loadIn(cur(), intentUrl);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -719,12 +740,13 @@ public class MainActivity extends Activity {
             try { parsed = new JSONObject(json == null ? "{}" : json); }
             catch (Exception e) { parsed = new JSONObject(); }
             payload = parsed;
-            runOnUiThread(() -> handleAction(action, payload));
+            runOnUiThread(() -> { try { handleAction(action, payload); } catch (Throwable ignored) {} });
         }
     }
 
     void evalUi(String js) {
-        if (uiWeb != null) uiWeb.evaluateJavascript(js, null);
+        try { if (uiWeb != null) uiWeb.evaluateJavascript(js, null); }
+        catch (Throwable ignored) {}
     }
 
     void uiToast(String msg) {
@@ -1555,7 +1577,7 @@ public class MainActivity extends Activity {
         w.setWebChromeClient(new SoraChrome(t));
         if (!t.incognito)
             w.addJavascriptInterface(drop.new PageBridge(t), "SoraPage");
-        drop.applySiteSettings(t);
+        safe(() -> drop.applySiteSettings(t));
         final int[] lastScroll = {0};
         w.setOnScrollChangeListener((v, sx, sy, osx, osy) -> {
             if (t != cur() || t.home || !autoHideBarsOn() || uiOverlay) return;
@@ -1622,7 +1644,7 @@ public class MainActivity extends Activity {
         active = tabs.indexOf(t);
         navTab = 0; screen = "webpage";
         setBarsHidden(false);
-        drop.applySiteSettings(t);
+        safe(() -> drop.applySiteSettings(t));
         refreshTabVisibility();
         t.web.loadUrl(url);
         enforceTabPool();
@@ -3228,22 +3250,26 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
-        if (features != null) features.vaultLock();
+        safe(() -> { if (features != null) features.vaultLock(); });
         if (uiReady) evalUi("window.nativeVisibility && nativeVisibility(false)");
-        if (!bgAudioOn())
-            for (Tab t : tabs) if (t.web != null) t.web.onPause();
+        safe(() -> {
+            if (!bgAudioOn())
+                for (Tab t : tabs) if (t.web != null) t.web.onPause();
+        });
         super.onPause();
     }
 
     @Override protected void onResume() {
         super.onResume();
-        if (features != null && !features.vaultUnlocked && uiReady)
-            evalUi("window.closeVaultSheet && closeVaultSheet()");
-        for (Tab t : tabs) if (t.web != null) t.web.onResume();
-        if (uiWeb != null) uiWeb.onResume();
+        safe(() -> {
+            if (features != null && !features.vaultUnlocked && uiReady)
+                evalUi("window.closeVaultSheet && closeVaultSheet()");
+        });
+        safe(() -> { for (Tab t : tabs) if (t.web != null) t.web.onResume(); });
+        safe(() -> { if (uiWeb != null) uiWeb.onResume(); });
         if (uiReady) evalUi("window.nativeVisibility && nativeVisibility(true)");
-        if (drop != null) drop.registerBatteryCheckOnly();
-        handler.postDelayed(this::checkClipboard, 600);
+        safe(() -> { if (drop != null) drop.registerBatteryCheckOnly(); });
+        handler.postDelayed(() -> safe(this::checkClipboard), 600);
     }
 
     @Override protected void onDestroy() {
