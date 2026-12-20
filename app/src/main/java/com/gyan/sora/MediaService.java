@@ -23,6 +23,7 @@ public class MediaService extends Service {
     MediaSession session;
     boolean playing = true;
     String mediaTitle = "Sora background audio";
+    String mode = "media";
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -30,11 +31,26 @@ public class MediaService extends Service {
         String action = intent == null ? null : intent.getAction();
         if (intent != null && intent.hasExtra("title"))
             mediaTitle = intent.getStringExtra("title");
-        if ("pause".equals(action) || "play".equals(action)) {
-            playing = "play".equals(action);
-            if (MainActivity.instance != null) MainActivity.instance.mediaControl(action);
+        if (intent != null && intent.hasExtra("mode"))
+            mode = intent.getStringExtra("mode");
+        if (intent != null && intent.hasExtra("playing"))
+            playing = intent.getBooleanExtra("playing", playing);
+        if ("pause".equals(action) || "play".equals(action)
+                || "next".equals(action) || "prev".equals(action)) {
+            if ("pause".equals(action)) playing = false;
+            if ("play".equals(action)) playing = true;
+            if (MainActivity.instance != null) {
+                if ("readaloud".equals(mode))
+                    MainActivity.instance.readAloudControl(action);
+                else if ("play".equals(action) || "pause".equals(action))
+                    MainActivity.instance.mediaControl(action);
+            }
         }
-        if ("stop".equals(action)) { stopSelf(); return START_NOT_STICKY; }
+        if ("stop".equals(action)) {
+            if ("readaloud".equals(mode) && MainActivity.instance != null)
+                MainActivity.instance.readAloudControl("stop");
+            stopSelf(); return START_NOT_STICKY;
+        }
 
         ensureSession();
         updateSessionState();
@@ -54,8 +70,10 @@ public class MediaService extends Service {
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentIntent(openPi).setOngoing(true)
             .addAction(actionBtn("▶ Play", "play", 1))
-            .addAction(actionBtn("⏸ Pause", "pause", 2))
-            .addAction(actionBtn("⏹ Stop", "stop", 3));
+            .addAction(actionBtn("⏸ Pause", "pause", 2));
+        if ("readaloud".equals(mode))
+            b.addAction(actionBtn("⏭ Next", "next", 4));
+        b.addAction(actionBtn("⏹ Stop", "stop", 3));
         try {
             Notification.MediaStyle style = new Notification.MediaStyle()
                 .setShowActionsInCompactView(0, 1, 2);
@@ -82,6 +100,8 @@ public class MediaService extends Service {
                 @Override public void onPlay() { control("play"); }
                 @Override public void onPause() { control("pause"); }
                 @Override public void onStop() { control("stop"); }
+                @Override public void onSkipToNext() { control("next"); }
+                @Override public void onSkipToPrevious() { control("prev"); }
             });
             session.setActive(true);
         } catch (Exception ignored) {}
@@ -89,6 +109,7 @@ public class MediaService extends Service {
 
     void control(String action) {
         Intent i = new Intent(this, MediaService.class).setAction(action);
+        i.putExtra("mode", mode);
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
         else startService(i);
     }
@@ -103,7 +124,9 @@ public class MediaService extends Service {
             session.setPlaybackState(new PlaybackState.Builder()
                 .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
                     | PlaybackState.ACTION_STOP
-                    | PlaybackState.ACTION_PLAY_PAUSE)
+                    | PlaybackState.ACTION_PLAY_PAUSE
+                    | PlaybackState.ACTION_SKIP_TO_NEXT
+                    | PlaybackState.ACTION_SKIP_TO_PREVIOUS)
                 .setState(playing ? PlaybackState.STATE_PLAYING
                         : PlaybackState.STATE_PAUSED,
                     PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f)
