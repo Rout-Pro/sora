@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:padding="10dp"
+    android:background="@drawable/widget_bg">
+    <TextView
+        android:id="@+id/widget_search"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:paddingStart="14dp"
+        android:text="✳  Ask Sora or enter URL…"
+        android:textColor="#9A9A9E"
+        android:textSize="14sp"
+        android:background="@drawable/widget_pill" />
+    <TextView
+        android:id="@+id/widget_voice"
+        android:layout_width="48dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="8dp"
+        android:gravity="center"
+        android:text="🎙"
+        android:textSize="18sp"
+        android:background="@drawable/widget_pill" />
+    <TextView
+        android:id="@+id/widget_qr"
+        android:layout_width="48dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="8dp"
+        android:gravity="center"
+        android:text="▦"
+        android:textColor="#F5F4F0"
+        android:textSize="18sp"
+        android:background="@drawable/widget_pill" />
+    <TextView
+        android:id="@+id/widget_incognito"
+        android:layout_width="48dp"
+        android:layout_height="match_parent"
+        android:layout_marginStart="8dp"
+        android:gravity="center"
+        android:text="👻"
+        android:textSize="18sp"
+        android:background="@drawable/widget_pill" />
+</LinearLayout>
