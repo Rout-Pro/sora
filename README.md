@@ -8,9 +8,10 @@ incognito lock, background audio foreground service, PiP, video sniffer).
 - Cosmic-eye looping home background video with blur/dim/glass controls; pick your own MP4.
 - Ask Sora composer with Nano Banana 3 iridescent animation and keyboard-lock layout.
 - Dock sits at the bottom edge (system inset respected, no gesture strip).
-- Sora AI (Spark summary, Ask Sora, instant answers, select-to-ask, Hindi/English
-  translate) uses your own Gemini / Groq / OpenRouter key, entered in Settings and
-  stored encrypted in-app only. Without a key it shows NOT CONFIGURED.
+- Sora AI (Spark summary, Ask Sora, select-to-ask, Hindi/English translate)
+  streams from your own Groq / Gemini / OpenRouter key with automatic failover
+  and a zero-key Pollinations fallback. Keys are entered in Settings
+  (API Keys & Engine) and stored encrypted in-app only.
 - Package `com.gyan.sora`. Updates install over the top (stable signing).
 
 ## v3.1.0
@@ -28,3 +29,17 @@ incognito lock, background audio foreground service, PiP, video sniffer).
   to Downloads/Sora (MediaStore indexed). DRM streams are refused with a message.
 - Split-screen dual tabs, fullscreen video gestures (brightness/volume/seek/2x),
   Burn button, Save as PDF, theme-color tint, userscripts.
+
+## v3.2.0 — Core Engine + multi-search
+- Tab pool: max 4 hot WebViews, older tabs freeze (state/scroll/thumbnail)
+  and restore on tap/swipe; renderer-crash recovery; offline cache fallback;
+  speculative DNS/TCP pre-connect; Settings → Engine diagnostics
+  (active/frozen tabs, RAM-saved estimate, cache size, Turbo Mode).
+- Streaming AI failover (Groq → Gemini → OpenRouter → Pollinations;
+  long summaries Gemini first), 12k-char readability extractor, Compare Tabs.
+- Search registry: Google, DuckDuckGo, Brave, Bing, Startpage, Yahoo, YouTube
+  (composer pill + Settings stay in sync, persisted). Smart URL router with
+  UTF-8 encoding, live autocomplete (180ms debounce), clean mobile Chrome UA.
+- AI answer card is OFF by default (Settings toggle); Spark/Ask Sora are explicit.
+  With the toggle on, questions get live snippets (Tavily/Serper/Exa keys or
+  DuckDuckGo) and a cited streaming answer card.
