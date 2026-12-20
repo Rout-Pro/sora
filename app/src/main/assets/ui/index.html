@@ -952,6 +952,15 @@
       <button type="button" class="btn" style="justify-content:flex-start;gap:10px;padding:12px 10px;border-top:1px solid rgba(255,255,255,0.08);margin-top:8px;font-size:14px;color:rgba(255,255,255,0.85);" onclick="closeDrawer(); bridge('vaultOpen',{});">
         <span>🔒</span><span>Private Vault</span>
       </button>
+      <button type="button" class="btn" style="justify-content:flex-start;gap:10px;padding:12px 10px;font-size:14px;color:rgba(255,255,255,0.85);" onclick="closeDrawer(); bridge('dropSheet',{});">
+        <span>⇅</span><span>Sora Drop (Phone ↔ PC)</span>
+      </button>
+      <button type="button" class="btn" style="justify-content:flex-start;gap:10px;padding:12px 10px;font-size:14px;color:rgba(255,255,255,0.85);" onclick="closeDrawer(); switchNavTab(1);">
+        <span>📌</span><span>Notes &amp; Clips</span>
+      </button>
+      <button type="button" class="btn" style="justify-content:flex-start;gap:10px;padding:12px 10px;font-size:14px;color:rgba(255,255,255,0.85);" onclick="closeDrawer(); openSettingsScreen();">
+        <span>🔑</span><span>Passwords</span>
+      </button>
       <button type="button" class="btn" style="justify-content:flex-start;gap:10px;padding:12px 10px;font-size:14px;color:rgba(255,255,255,0.85);" onclick="closeDrawer(); switchNavTab(2);">
         <span>◫</span><span>Connectors &amp; Extensions</span>
       </button>
@@ -991,6 +1000,7 @@
         <button type="button" class="btn liquid-pill" style="width:40px;border-radius:99px;" onclick="hideClipboard()">✕</button>
       </div>
     </div>
+    <div id="pw-pill" class="liquid-glass" style="position:fixed;left:16px;right:16px;bottom:calc(196px + env(safe-area-inset-bottom,0px));z-index:29;border-radius:20px;padding:12px;display:none;"></div>
     <div id="burn-overlay" style="position:fixed;inset:0;z-index:40;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 80%,rgba(255,120,40,.85),rgba(255,40,40,.45) 45%,transparent 75%);transition:opacity .45s ease;"></div>
 
     <!-- TOAST -->
@@ -1056,7 +1066,8 @@
     trackersBlocked: 0,
     dataSavedMb: 0,
     downloads: [],
-    archivedTabs: [], offlineLibrary: [],
+    archivedTabs: [], offlineLibrary: [], notes: [], passwords: [], drop:{on:false,url:''},
+    miniBrowser:false, autoHideBars:true, antiFingerprint:false, batteryVideoSaver:true,
     pinchSummarize: true, autoArchive: '7d', ttsLang: 'auto', translateTarget: 'auto', translated: false, vaultOpen: false,
 
     // Tabs & Spaces
@@ -1591,6 +1602,10 @@
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('readAloud',{});">🔊 Read Aloud</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); openTranslateSheet();">🌐 Translate page${state.translated?' — Show Original':''}</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('saveOffline',{});">⬇ Save Offline (Library)</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('clipPage',{});">📌 Clip to Notes</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('siteControls',{});">⚙ Site controls${state.siteHost?' — '+esc(state.siteHost):''}</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('devTools',{});">&lt;/&gt; DevTools (console · source · network)</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('dropSheet',{});">⇅ Sora Drop — send to PC</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('vaultOpen',{});">🔒 Private Vault</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('compareTabs',{});">✦ Compare Tabs (AI)</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('savePdf',{});">Save as PDF (offline)</button>
@@ -1673,7 +1688,7 @@
 
     const topCenter = document.getElementById('top-center');
     if (state.navTab === 0 && state.screen === 'webpage') {
-      topCenter.innerHTML = `<div class="liquid-pill" style="padding:5px 12px;border-radius:99px;font-size:12px;color:rgba(255,255,255,0.85);max-width:165px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${state.currentUrl.replace(/^https?:\/\//,'')}</div>`;
+      topCenter.innerHTML = `<button type="button" class="btn liquid-pill" style="padding:5px 12px;border-radius:99px;font-size:12px;color:rgba(255,255,255,0.85);max-width:165px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" onclick="bridge('siteControls',{})">${state.currentUrl.replace(/^https?:\/\//,'')} ⚙</button>`;
     } else if (state.screen === 'settings') {
       topCenter.innerHTML = `<span style="font-size:15px;font-weight:600;">Settings</span>`;
     } else {
@@ -1753,6 +1768,35 @@
             </div>
           `).join('')}
         </div>
+
+        <div class="liquid-glass" style="border-radius:22px;padding:15px;margin-top:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span style="font-size:15px;font-weight:600;">📌 Notes &amp; Clips</span>
+            <span style="display:flex;gap:6px;">
+              <button type="button" class="btn liquid-pill" style="padding:6px 12px;border-radius:99px;font-size:12px;color:var(--accent);" onclick="bridge('clipPage',{})">Clip page</button>
+              <button type="button" class="btn" style="padding:6px 12px;border-radius:99px;background:#F5F4F0;color:#000;font-size:12px;font-weight:600;" onclick="openNoteModal()">+ Note</button>
+            </span>
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:10px;">
+            <input id="notes-q" type="text" placeholder="Search notes…" style="flex:1;min-width:0;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:13px;outline:none;">
+            <button type="button" class="btn liquid-pill" style="padding:10px 14px;border-radius:12px;font-size:12.5px;color:var(--accent);flex-shrink:0;" onclick="bridge('notesSearch',{q:document.getElementById('notes-q').value})">Search</button>
+            <button type="button" class="btn liquid-pill" style="padding:10px 12px;border-radius:12px;font-size:12.5px;flex-shrink:0;" onclick="bridge('notesSearch',{q:''})">All</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            ${state.notes.length ? state.notes.map(n => `
+              <div style="background:rgba(0,0,0,0.35);border-radius:14px;padding:10px 12px;">
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span style="flex:1;min-width:0;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${n.pinned?'📌 ':''}${esc(n.title||'Note')}${n.hasShot?' 🖼':''}</span>
+                  <button type="button" class="btn liquid-pill" style="padding:5px 9px;border-radius:99px;font-size:11px;flex-shrink:0;" onclick="bridge('noteAction',{id:${n.id},action:'pin'})">${n.pinned?'Unpin':'Pin'}</button>
+                  <button type="button" class="btn liquid-pill" style="padding:5px 9px;border-radius:99px;font-size:11px;flex-shrink:0;" onclick="bridge('noteAction',{id:${n.id},action:'export'})">.txt</button>
+                  <button type="button" class="btn liquid-pill" style="padding:5px 9px;border-radius:99px;font-size:11px;flex-shrink:0;" onclick="bridge('noteAction',{id:${n.id},action:'exportMd'})">.md</button>
+                  <button type="button" class="btn liquid-pill" style="padding:5px 9px;border-radius:99px;font-size:11px;color:#FCA5A5;flex-shrink:0;" onclick="bridge('noteAction',{id:${n.id},action:'delete'})">✕</button>
+                </div>
+                <div class="selectable" style="font-size:12px;color:rgba(255,255,255,0.78);line-height:1.5;margin-top:6px;white-space:pre-wrap;max-height:110px;overflow:auto;">${esc((n.quote||'').slice(0,600))}</div>
+                ${n.url?`<button type="button" class="btn" style="font-size:11px;color:var(--accent);padding:4px 0 0;text-align:left;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" onclick="navigateTo('${esc(n.url)}')">${esc(n.url)}</button>`:''}
+              </div>`).join('') : `<span style="font-size:12px;color:var(--text-secondary);">No notes yet — text select karke “Clip to Notes”, ya Clip page dabao. Screenshot bhi save hota hai.</span>`}
+          </div>
+        </div>
         <div class="liquid-glass" style="border-radius:22px;padding:15px;margin-top:14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
             <span style="font-size:15px;font-weight:600;">⬇ Offline Library</span>
@@ -1797,6 +1841,8 @@
             <div style="display:flex;justify-content:space-between;align-items:center;"><span>AdBlock Engine</span><button type="button" class="btn toggle-track ${state.adBlock?'on':''}" onclick="state.adBlock=!state.adBlock; bridge('setting',{key:'adblock',value:state.adBlock}); render();"><span class="toggle-thumb"></span></button></div>
             <div style="display:flex;justify-content:space-between;align-items:center;"><span>Tracker Blocker</span><button type="button" class="btn toggle-track ${state.trackerBlock?'on':''}" onclick="state.trackerBlock=!state.trackerBlock; bridge('setting',{key:'tracker',value:state.trackerBlock}); render();"><span class="toggle-thumb"></span></button></div>
             <div style="display:flex;justify-content:space-between;align-items:center;"><span>Cookie Auto-Block</span><button type="button" class="btn toggle-track ${state.cookieAutoBlock?'on':''}" onclick="state.cookieAutoBlock=!state.cookieAutoBlock; bridge('setting',{key:'cookieBlock',value:state.cookieAutoBlock}); render();"><span class="toggle-thumb"></span></button></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;"><span>Anti-Fingerprinting</span><button type="button" class="btn toggle-track ${state.antiFingerprint?'on':''}" onclick="state.antiFingerprint=!state.antiFingerprint; bridge('setting',{key:'antiFingerprint',value:state.antiFingerprint}); render();"><span class="toggle-thumb"></span></button></div>
+            <div style="font-size:11px;color:var(--text-secondary);line-height:1.45;">Canvas/WebGL noise, battery-API block, tracking links (utm/fbclid…) auto-clean. Kuch sites par login/captcha me dikkat ho to off kar dena.</div>
             <div style="font-size:11px;color:var(--text-secondary);">${state.shieldHosts?state.shieldHosts.toLocaleString()+' ad/tracker domains loaded · ':''}4-layer shield: network + cosmetic + popup + anti-adblock</div>
             <button type="button" class="btn liquid-pill" style="width:100%;padding:9px;border-radius:12px;font-size:12.5px;" onclick="bridge('whitelistSite',{})">${state.siteHost?(state.siteWhitelisted?'Shield OFF for '+state.siteHost+' — tap to turn ON':'Shield ON for '+state.siteHost+' — tap to whitelist'):'Open a site for per-site shield'}</button>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><span>Private DNS (DoH)</span>
@@ -1812,6 +1858,28 @@
             <div style="display:flex;justify-content:space-between;align-items:center;"><span>Auto-Skip Promos / Popups</span><button type="button" class="btn toggle-track ${state.usSkip?'on':''}" onclick="state.usSkip=!state.usSkip; bridge('setting',{key:'usSkip',value:state.usSkip}); render();"><span class="toggle-thumb"></span></button></div>
             <div style="display:flex;justify-content:space-between;align-items:center;"><span>Clean Overlay Reader</span><button type="button" class="btn toggle-track ${state.usReader?'on':''}" onclick="state.usReader=!state.usReader; bridge('setting',{key:'usReader',value:state.usReader}); render();"><span class="toggle-thumb"></span></button></div>
             <div style="display:flex;justify-content:space-between;align-items:center;"><span>Dark Scrollbars</span><button type="button" class="btn toggle-track ${state.usScrollbar?'on':''}" onclick="state.usScrollbar=!state.usScrollbar; bridge('setting',{key:'usScrollbar',value:state.usScrollbar}); render();"><span class="toggle-thumb"></span></button></div>
+          </div>
+        </div>
+
+
+        <div class="liquid-glass" style="border-radius:24px;padding:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <span style="font-size:14.5px;font-weight:600;">⇅ Sora Drop</span>
+            <span style="font-size:11px;font-weight:600;color:${state.drop&&state.drop.on?'#34D399':'var(--text-secondary)'};">${state.drop&&state.drop.on?'ON · '+esc(state.drop.url):'OFF'}</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.5;margin-bottom:10px;">Phone ↔ PC same Wi-Fi par — tabs, clipboard aur files, bina cloud/login. PIN + QR se pair hota hai.</div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn" style="flex:1;padding:11px;border-radius:14px;background:#F5F4F0;color:#000;font-size:13.5px;font-weight:600;" onclick="bridge('dropSheet',{})">${state.drop&&state.drop.on?'Show QR & PIN':'Start Sora Drop'}</button>
+            ${state.drop&&state.drop.on?`<button type="button" class="btn liquid-pill" style="padding:11px 16px;border-radius:14px;font-size:13.5px;color:#FCA5A5;" onclick="bridge('dropToggle',{})">Stop</button>`:''}
+          </div>
+        </div>
+
+        <div class="liquid-glass" style="border-radius:24px;padding:16px;">
+          <div style="font-size:14.5px;font-weight:600;margin-bottom:8px;">🔑 Passwords</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.5;margin-bottom:10px;">${state.passwords.length} saved · AES-256 encrypted, fingerprint se khulta hai. Login page par khud fill ka pill aayega.</div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn" style="flex:1;padding:11px;border-radius:14px;background:#F5F4F0;color:#000;font-size:13.5px;font-weight:600;" onclick="openSettingsScreen()">Manage passwords</button>
+            <button type="button" class="btn liquid-pill" style="padding:11px 14px;border-radius:14px;font-size:13px;color:var(--accent);" onclick="bridge('pwAction',{id:0,action:'generate'})">Generate</button>
           </div>
         </div>
 
@@ -2034,6 +2102,58 @@
           <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="bridge('vaultOpen',{})">🔒 Private Vault</button>
         </div>
 
+
+        <div class="liquid-glass" style="border-radius:22px;padding:15px;display:flex;flex-direction:column;gap:12px;">
+          <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">General</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="min-width:0;padding-right:8px;">
+              <div style="font-size:14px;font-weight:500;">Open External Links in Mini-Browser</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);">WhatsApp/Telegram link floating sheet me khulega, Expand se pura Sora</div>
+            </div>
+            <button type="button" class="btn toggle-track ${state.miniBrowser?'on':''}" onclick="state.miniBrowser=!state.miniBrowser; bridge('setting',{key:'miniBrowser',value:state.miniBrowser}); render();"><span class="toggle-thumb"></span></button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <div style="min-width:0;padding-right:8px;">
+              <div style="font-size:14px;font-weight:500;">Auto-hide bars on scroll</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);">Page scroll down = top bar + dock hide, up = wapas</div>
+            </div>
+            <button type="button" class="btn toggle-track ${state.autoHideBars?'on':''}" onclick="state.autoHideBars=!state.autoHideBars; bridge('setting',{key:'autoHideBars',value:state.autoHideBars}); render();"><span class="toggle-thumb"></span></button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <div style="min-width:0;padding-right:8px;">
+              <div style="font-size:14px;font-weight:500;">Battery saver for BG video</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);">Battery 20% se neeche ho to home video pause</div>
+            </div>
+            <button type="button" class="btn toggle-track ${state.batteryVideoSaver?'on':''}" onclick="state.batteryVideoSaver=!state.batteryVideoSaver; bridge('setting',{key:'batteryVideoSaver',value:state.batteryVideoSaver}); render();"><span class="toggle-thumb"></span></button>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <div style="min-width:0;padding-right:8px;">
+              <div style="font-size:14px;font-weight:500;">Anti-Fingerprinting</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);">Canvas/WebGL noise + tracking parameter strip</div>
+            </div>
+            <button type="button" class="btn toggle-track ${state.antiFingerprint?'on':''}" onclick="state.antiFingerprint=!state.antiFingerprint; bridge('setting',{key:'antiFingerprint',value:state.antiFingerprint}); render();"><span class="toggle-thumb"></span></button>
+          </div>
+        </div>
+
+        <div class="liquid-glass" style="border-radius:22px;padding:15px;display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">🔑 Passwords</span>
+            <button type="button" class="btn liquid-pill" style="padding:6px 12px;border-radius:99px;font-size:12px;color:var(--accent);" onclick="bridge('pwAction',{id:0,action:'generate'})">Generate strong</button>
+          </div>
+          <input id="pw-q" type="text" placeholder="Search saved logins…" oninput="filterPasswords(this.value)" style="width:100%;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:13px;outline:none;">
+          <div id="pw-list" style="display:flex;flex-direction:column;gap:6px;">${renderPasswordRows('')}</div>
+          <div style="font-size:11px;color:var(--text-secondary);line-height:1.45;">AES-256-GCM + Android Keystore. Reveal/copy/delete fingerprint ya PIN se. Incognito me kabhi save nahi hota.</div>
+        </div>
+
+        <div class="liquid-glass" style="border-radius:22px;padding:15px;display:flex;flex-direction:column;gap:10px;">
+          <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">Backup &amp; Restore</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.5;">Bookmarks, history, settings, notes aur site controls ek .sorabackup file me. Passwords aur API keys backup me nahi jate — wo is phone par hi rehte hain.</div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn" style="flex:1;padding:11px;border-radius:14px;background:#F5F4F0;color:#000;font-size:13.5px;font-weight:600;" onclick="bridge('backupExport',{})">Export backup</button>
+            <button type="button" class="btn liquid-pill" style="flex:1;padding:11px;border-radius:14px;font-size:13.5px;" onclick="bridge('backupImport',{})">Restore backup</button>
+          </div>
+        </div>
+
         <div class="liquid-glass" style="border-radius:22px;padding:15px;display:flex;flex-direction:column;gap:12px;">
           <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">API Keys &amp; Engine</div>
           <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.5;">Your own free keys, encrypted in this app only — never sent anywhere except their provider. AI failover: Groq → Gemini → OpenRouter → Pollinations (zero-key). Search snippets: Tavily / Serper / Exa, else DuckDuckGo.</div>
@@ -2050,7 +2170,7 @@
           <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.45;">Default browser banne par Origin Island copied link par Sora ka “Open link” dikhayega.</div>
           <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="switchNavTab(2)">Downloads</button>
           <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,80,80,0.14);color:#FCA5A5;font-size:13.5px;" onclick="bridge('clearData',{})">Clear browsing data</button>
-          <div style="font-size:11.5px;color:var(--text-secondary);text-align:center;">Sora Browser 3.3.0 · Agent · Vault · Read Aloud</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);text-align:center;">Sora Browser 3.4.0 · Drop · Passwords · Notes</div>
         </div>
       </div>
     `;
@@ -2077,6 +2197,12 @@
   #read-bar{position:fixed;left:12px;right:12px;bottom:calc(230px + env(safe-area-inset-bottom,0px));z-index:25;border-radius:20px;padding:10px 12px;display:none;align-items:center;gap:6px}
   #read-bar.show{display:flex}
   #read-bar button{padding:7px 10px;border-radius:99px;font-size:12px;flex-shrink:0}
+  #top-bar{transition:transform 0.3s var(--spring),opacity 0.2s ease}
+  #composer-wrap{transition:transform 0.3s var(--spring),opacity 0.2s ease}
+  body.bars-hidden #top-bar{transform:translateY(-110%);opacity:0;pointer-events:none}
+  body.bars-hidden #bottom-nav{transform:translateY(110%);opacity:0;pointer-events:none}
+  body.bars-hidden #composer-wrap{transform:translateY(140%);opacity:0;pointer-events:none}
+  body.bars-hidden #page-toolbar{display:none}
 </style>
 <div id="page-toolbar">
   <div style="display:flex;gap:6px">
@@ -2122,6 +2248,9 @@
     if(d.downloads)state.downloads=d.downloads;
     if(d.archivedTabs)state.archivedTabs=d.archivedTabs;
     if(d.offlineLibrary)state.offlineLibrary=d.offlineLibrary;
+    if(d.notes)state.notes=d.notes;
+    if(d.passwords)state.passwords=d.passwords;
+    if(d.drop)state.drop=d.drop;
     if(typeof d.adsBlocked==='number'){state.adsBlocked=d.adsBlocked;state.trackersBlocked=d.trackersBlocked||0;state.dataSavedMb=d.dataSavedMb||0;}
     if(d.settings){Object.assign(state,d.settings);
       document.documentElement.style.setProperty('--accent',state.accent);
@@ -2320,6 +2449,183 @@
     },{passive:true});
   })();
   document.addEventListener('click',()=>setTimeout(overlaySync,30),true);
+
+  // ---- Sora 3.4: Drop / Passwords / Notes / Site / DevTools ----
+  window.focusComposer=function(){
+    switchNavTab(0);
+    const i=document.getElementById('url-input');
+    if(i){i.focus();}
+  };
+  window.nativeBars=function(hide){
+    document.body.classList.toggle('bars-hidden',!!hide);
+  };
+  let bgVideoPaused=false;
+  function applyBgVideoPause(){
+    const v=document.getElementById('homeBgVideo');
+    if(!v)return;
+    if(bgVideoPaused){v.pause();}
+    else if(state.navTab===0&&state.screen==='home'){v.play().catch(()=>{});}
+  }
+  window.nativeBattery=function(pause){
+    bgVideoPaused=!!pause;
+    applyBgVideoPause();
+    if(pause)showToast('Battery saver — background video paused');
+  };
+  window.nativeVisibility=function(visible){
+    const v=document.getElementById('homeBgVideo');
+    if(!v)return;
+    if(!visible)v.pause();
+    else applyBgVideoPause();
+  };
+  document.addEventListener('visibilitychange',()=>{
+    window.nativeVisibility(!document.hidden);
+  });
+  window.nativeDrop=function(d){
+    state.drop={on:true,url:d.url};
+    openBottomSheet(
+      '<div style="text-align:center;">'
+      +'<div style="font-size:17px;font-weight:700;margin-bottom:4px;">⇅ Sora Drop</div>'
+      +'<div style="font-size:12px;color:var(--text-secondary);line-height:1.5;margin-bottom:12px;">PC/laptop ke browser me ye address kholo, ya QR scan karo.<br>Same Wi-Fi hona chahiye. Cloud nahi, login nahi.</div>'
+      +(d.qr?'<img src="'+d.qr+'" style="width:190px;height:190px;border-radius:18px;background:#fff;padding:8px;margin-bottom:12px;">':'')
+      +'<div class="selectable" style="font-size:15px;font-weight:600;margin-bottom:4px;">'+esc(d.url)+'</div>'
+      +'<div style="font-size:13px;color:var(--text-secondary);margin-bottom:14px;">Pairing PIN <b style="color:#FFD84D;font-size:19px;letter-spacing:3px;">'+esc(d.pin)+'</b></div>'
+      +'<div style="display:flex;gap:6px;">'
+      +'<button type="button" class="btn liquid-pill" style="flex:1;padding:11px;border-radius:14px;font-size:13px;" onclick="bridge(\'dropSendTab\',{})">Send current tab</button>'
+      +'<button type="button" class="btn liquid-pill" style="flex:1;padding:11px;border-radius:14px;font-size:13px;" onclick="bridge(\'dropSendClipboard\',{})">Send clipboard</button>'
+      +'</div>'
+      +'<button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,80,80,0.14);color:#FCA5A5;font-size:13.5px;margin-top:8px;" onclick="closeBottomSheet();bridge(\'dropToggle\',{})">Stop Sora Drop</button>'
+      +'</div>');
+    overlaySync();
+  };
+  function hidePwPill(){
+    document.getElementById('pw-pill').style.display='none';
+    bridge('pwPill',{visible:false});
+  }
+  window.nativePwPill=function(username,domain){
+    const el=document.getElementById('pw-pill');
+    el.innerHTML='<div style="font-size:11px;color:var(--text-secondary);margin-bottom:8px;">🔑 '+(username?'Saved login for ':'Password vault · ')+esc(domain)+'</div>'
+      +'<div style="display:flex;gap:6px;">'
+      +(username?'<button type="button" class="btn" style="flex:1;padding:10px;border-radius:99px;background:#F5F4F0;color:#000;font-size:13px;font-weight:600;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" onclick="hidePwPill();bridge(\'pwFill\',{})">Fill '+esc(username)+'</button>':'')
+      +'<button type="button" class="btn liquid-pill" style="flex:1;padding:10px;border-radius:99px;font-size:13px;color:var(--accent);" onclick="hidePwPill();bridge(\'pwGenerateFill\',{})">Generate strong</button>'
+      +'<button type="button" class="btn liquid-pill" style="width:40px;border-radius:99px;flex-shrink:0;" onclick="hidePwPill()">✕</button>'
+      +'</div>';
+    el.style.display='block';
+    bridge('pwPill',{visible:true});
+  };
+  window.nativePwSave=function(username,domain){
+    const el=document.getElementById('pw-pill');
+    el.innerHTML='<div style="font-size:12.5px;margin-bottom:8px;">Save password for <b>'+esc(domain)+'</b>'+(username?' ('+esc(username)+')':'')+'?</div>'
+      +'<div style="display:flex;gap:6px;">'
+      +'<button type="button" class="btn" style="flex:1;padding:10px;border-radius:99px;background:#F5F4F0;color:#000;font-size:13px;font-weight:600;" onclick="hidePwPill();bridge(\'pwSaveDecision\',{decision:\'save\'})">Save</button>'
+      +'<button type="button" class="btn liquid-pill" style="flex:1;padding:10px;border-radius:99px;font-size:13px;" onclick="hidePwPill();bridge(\'pwSaveDecision\',{decision:\'dismiss\'})">Not now</button>'
+      +'<button type="button" class="btn liquid-pill" style="flex:1;padding:10px;border-radius:99px;font-size:13px;color:#FCA5A5;" onclick="hidePwPill();bridge(\'pwSaveDecision\',{decision:\'never\'})">Never</button>'
+      +'</div>';
+    el.style.display='block';
+    bridge('pwPill',{visible:true});
+  };
+  function renderPasswordRows(q){
+    const list=(state.passwords||[]).filter(e=>!q
+      ||(e.domain+' '+e.username).toLowerCase().includes(q.toLowerCase()));
+    if(!list.length)return '<span style="font-size:12px;color:var(--text-secondary);">No saved logins yet — kisi site par login karo, Sora save karne ko puchega.</span>';
+    return list.map(e=>
+      '<div style="display:flex;align-items:center;gap:6px;background:rgba(0,0,0,0.35);border-radius:14px;padding:10px 12px;">'
+      +'<span style="flex:1;min-width:0;"><span style="display:block;font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+esc(e.domain)+'</span>'
+      +'<span style="display:block;font-size:11.5px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+esc(e.username||'')+' · ••••••••</span></span>'
+      +'<button type="button" class="btn liquid-pill" style="padding:6px 10px;border-radius:99px;font-size:11px;flex-shrink:0;" onclick="bridge(\'pwAction\',{id:'+e.id+',action:\'reveal\'})">Reveal</button>'
+      +'<button type="button" class="btn liquid-pill" style="padding:6px 10px;border-radius:99px;font-size:11px;flex-shrink:0;" onclick="bridge(\'pwAction\',{id:'+e.id+',action:\'copy\'})">Copy</button>'
+      +'<button type="button" class="btn liquid-pill" style="padding:6px 10px;border-radius:99px;font-size:11px;color:#FCA5A5;flex-shrink:0;" onclick="bridge(\'pwAction\',{id:'+e.id+',action:\'delete\'})">✕</button>'
+      +'</div>').join('');
+  }
+  function filterPasswords(q){
+    const el=document.getElementById('pw-list');
+    if(el)el.innerHTML=renderPasswordRows(q);
+  }
+  function openNoteModal(){
+    openModal('<h3 class="serif" style="font-size:24px;margin-bottom:10px;">New Note</h3>'
+      +'<input id="note-title" type="text" placeholder="Title" style="width:100%;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:14px;outline:none;margin-bottom:8px;">'
+      +'<textarea id="note-body" rows="5" placeholder="Write your note…" style="width:100%;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:14px;outline:none;margin-bottom:14px;resize:vertical;"></textarea>'
+      +'<div style="display:flex;gap:8px;">'
+      +'<button type="button" class="btn" style="flex:1;padding:10px;border-radius:99px;background:rgba(255,255,255,0.1);font-size:13px;" onclick="closeModal()">Cancel</button>'
+      +'<button type="button" class="btn" style="flex:1;padding:10px;border-radius:99px;background:#F5F4F0;color:#000;font-size:13px;font-weight:600;" onclick="saveNoteModal()">Save note</button>'
+      +'</div>');
+  }
+  function saveNoteModal(){
+    const title=document.getElementById('note-title').value;
+    const body=document.getElementById('note-body').value;
+    closeModal();
+    bridge('noteCreate',{title:title,body:body});
+  }
+  function siteToggleRow(label,key,on){
+    return '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,0.05);">'
+      +'<span style="font-size:14px;">'+label+'</span>'
+      +'<button type="button" class="btn toggle-track '+(on?'on':'')+'" onclick="bridge(\'siteSet\',{key:\''+key+'\',value:'+(!on)+'})"><span class="toggle-thumb"></span></button></div>';
+  }
+  function sitePermRow(label,key,val){
+    return '<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,0.05);">'
+      +'<span style="font-size:14px;">'+label+'</span><span style="display:flex;gap:4px;">'
+      +['allow','ask','block'].map(v=>'<button type="button" class="btn '+(val===v?'':'liquid-pill')+'" style="padding:6px 10px;border-radius:99px;font-size:11px;'+(val===v?'background:#F5F4F0;color:#000;font-weight:600;':'')+'" onclick="bridge(\'siteSet\',{key:\''+key+'\',value:\''+v+'\'})">'+v[0].toUpperCase()+v.slice(1)+'</button>').join('')
+      +'</span></div>';
+  }
+  window.nativeSite=function(o){
+    openBottomSheet(
+      '<div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);margin-bottom:4px;">Site controls</div>'
+      +'<div style="font-size:16px;font-weight:700;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">'+esc(o.host)+'</div>'
+      +'<div style="display:flex;flex-direction:column;gap:8px;">'
+      +siteToggleRow('🛡 Sora Shield','shield',o.shield)
+      +siteToggleRow('Force Dark Mode','dark',o.dark)
+      +siteToggleRow('Desktop Site','desktop',o.desktop)
+      +siteToggleRow('JavaScript','js',o.js)
+      +sitePermRow('📍 Location','geo',o.geo)
+      +sitePermRow('🎙 Microphone','mic',o.mic)
+      +sitePermRow('📷 Camera','camera',o.camera)
+      +'<button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,80,80,0.14);color:#FCA5A5;font-size:13.5px;" onclick="closeBottomSheet();bridge(\'clearSiteData\',{})">Clear site data (cookies · storage · history)</button>'
+      +'</div>');
+    overlaySync();
+  };
+  let devTab='console', devData={console:[],network:[],host:''};
+  function renderDevBody(){
+    const rows=devTab==='console'?devData.console:devData.network;
+    const list=document.getElementById('dev-list');
+    if(list)list.innerHTML=rows.length
+      ?rows.map(r=>'<div style="padding:6px 8px;border-bottom:1px solid rgba(255,255,255,0.06);white-space:pre-wrap;word-break:break-all;">'+esc(r)+'</div>').join('')
+      :'<div style="padding:10px;color:var(--text-secondary);">Nothing yet — page reload karke dekho.</div>';
+    ['console','network','source'].forEach(t=>{
+      const b=document.getElementById('dev-tab-'+t);
+      if(b)b.style.background=devTab===t?'#F5F4F0':'rgba(255,255,255,0.08)';
+      if(b)b.style.color=devTab===t?'#000':'#fff';
+    });
+  }
+  function devSwitch(t){
+    devTab=t;
+    if(t==='source'){bridge('devSource',{});}
+    renderDevBody();
+  }
+  window.nativeDev=function(o){
+    devData=o; devTab='console';
+    openBottomSheet(
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">'
+      +'<span style="font-size:15px;font-weight:700;">&lt;/&gt; DevTools</span>'
+      +'<span style="font-size:11.5px;color:var(--text-secondary);">'+esc(o.host||'')+'</span></div>'
+      +'<div style="display:flex;gap:6px;margin-bottom:10px;">'
+      +['console','network','source'].map(t=>'<button type="button" id="dev-tab-'+t+'" class="btn" style="flex:1;padding:8px;border-radius:99px;font-size:12.5px;background:rgba(255,255,255,0.08);" onclick="devSwitch(\''+t+'\')">'+t[0].toUpperCase()+t.slice(1)+'</button>').join('')
+      +'</div>'
+      +'<div id="dev-list" class="selectable" style="max-height:38vh;overflow:auto;background:rgba(0,0,0,0.45);border-radius:14px;font-family:monospace;font-size:11px;line-height:1.5;padding:6px;"></div>'
+      +'<div style="display:flex;gap:6px;margin-top:10px;">'
+      +'<input id="dev-code" type="text" placeholder="› JavaScript chalao, jaise document.title" style="flex:1;min-width:0;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:12.5px;outline:none;font-family:monospace;">'
+      +'<button type="button" class="btn" style="padding:10px 16px;border-radius:12px;background:#F5F4F0;color:#000;font-size:13px;font-weight:600;flex-shrink:0;" onclick="bridge(\'devEval\',{code:document.getElementById(\'dev-code\').value})">Run</button>'
+      +'</div>');
+    renderDevBody();
+    overlaySync();
+  };
+  window.nativeDevSource=function(src){
+    const list=document.getElementById('dev-list');
+    if(list)list.innerHTML='<pre style="white-space:pre-wrap;word-break:break-all;padding:8px;">'+esc(src)+'</pre>';
+  };
+  window.nativeDevEval=function(result){
+    devData.console.push('→ '+result);
+    if(devTab==='console')renderDevBody();
+  };
+
   bridge('ready',{});
 </script>
 </body>
