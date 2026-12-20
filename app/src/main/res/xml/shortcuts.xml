@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="search"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_search"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.gyan.sora"
+            android:targetClass="com.gyan.sora.MainActivity">
+            <extra android:name="soraAction" android:value="search" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="incognito"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_incognito"
+        android:shortcutLongLabel="@string/shortcut_incognito_long">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.gyan.sora"
+            android:targetClass="com.gyan.sora.MainActivity">
+            <extra android:name="soraAction" android:value="incognito" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="voice"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_voice"
+        android:shortcutLongLabel="@string/shortcut_voice_long">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.gyan.sora"
+            android:targetClass="com.gyan.sora.MainActivity">
+            <extra android:name="soraAction" android:value="voice" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="downloads"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_downloads"
+        android:shortcutLongLabel="@string/shortcut_downloads_long">
+        <intent
+            android:action="android.intent.action.MAIN"
+            android:targetPackage="com.gyan.sora"
+            android:targetClass="com.gyan.sora.MainActivity">
+            <extra android:name="soraAction" android:value="downloads" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>
