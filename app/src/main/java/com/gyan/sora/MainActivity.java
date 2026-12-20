@@ -231,6 +231,11 @@ public class MainActivity extends Activity {
     SharedPreferences prefs;
     final Handler handler = new Handler(Looper.getMainLooper());
     FrameLayout root, pageBox, fullBox;
+    LinearLayout fallbackBox;
+    TextView fallbackStatus;
+    EditText fallbackInput;
+    boolean fallbackCompact = false;
+    String uiDiag = "";
     WebView uiWeb;
     View customView;
     WebChromeClient.CustomViewCallback customCb;
@@ -356,12 +361,8 @@ public class MainActivity extends Activity {
         safe(() -> aiEngine = new SoraAIEngine(secureKeys));
         safe(() -> blockedTotal = prefs.getLong("blocked", 0));
         safe(() -> trackersTotal = prefs.getLong("trackersBlocked", 0));
-        safe(this::loadShieldAsync);
-        safe(() -> downloadEngine = new DownloadEngine(this, prefs,
-            () -> runOnUiThread(this::syncSoon)));
         features = new UpgradeFeatures(this);
         drop = new DropFeatures(this);
-        safe(this::seedDefaults);
 
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
@@ -375,8 +376,7 @@ public class MainActivity extends Activity {
         root.addView(pageBox, new FrameLayout.LayoutParams(-1, -1));
 
         uiWeb = new WebView(this);
-        uiWeb.setBackgroundColor(Color.TRANSPARENT);
-        uiWeb.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        uiWeb.setBackgroundColor(Color.rgb(5,5,7));
         uiWeb.setOverScrollMode(View.OVER_SCROLL_NEVER);
         uiWeb.setVerticalScrollBarEnabled(false);
         uiWeb.setHorizontalScrollBarEnabled(false);
@@ -394,8 +394,26 @@ public class MainActivity extends Activity {
         us.setLoadWithOverviewMode(true);
         us.setUseWideViewPort(true);
         uiWeb.addJavascriptInterface(new Bridge(), "SoraAndroid");
-        uiWeb.setWebViewClient(new WebViewClient());
-        uiWeb.setWebChromeClient(new WebChromeClient());
+        uiWeb.setWebViewClient(new WebViewClient() {
+            @Override public void onReceivedError(WebView v,
+                    android.webkit.WebResourceRequest req,
+                    android.webkit.WebResourceError err) {
+                if (req != null && req.isForMainFrame())
+                    showFallbackProblem("UI load error: " + err.getDescription());
+            }
+            @Override public boolean onRenderProcessGone(WebView v,
+                    android.webkit.RenderProcessGoneDetail detail) {
+                showFallbackProblem("UI renderer stopped — tap Retry UI");
+                return true;
+            }
+        });
+        uiWeb.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(ConsoleMessage m) {
+                if (m != null && m.messageLevel() == ConsoleMessage.MessageLevel.ERROR)
+                    uiDiag = m.message();
+                return true;
+            }
+        });
         root.addView(uiWeb, new FrameLayout.LayoutParams(-1, -1));
 
         fullBox = new FrameLayout(this);
@@ -403,6 +421,7 @@ public class MainActivity extends Activity {
         fullBox.setVisibility(View.GONE);
         root.addView(fullBox, new FrameLayout.LayoutParams(-1, -1));
 
+        buildFallback();
         setContentView(root);
         if (Build.VERSION.SDK_INT < 30) {
             root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
@@ -440,17 +459,30 @@ public class MainActivity extends Activity {
         refreshTabVisibility();
 
         uiWeb.loadUrl("file:///android_asset/ui/index.html");
+        handler.postDelayed(() -> {
+            if (!uiReady) showFallbackProblem(uiDiag.isEmpty()
+                ? "UI is taking too long. Search here, or tap Retry UI."
+                : "UI error: " + uiDiag);
+        }, 5000);
 
-        safe(() -> { if (bgAudioOn()) startMediaService(); });
-        safe(this::scheduleHibernation);
-        handler.postDelayed(() -> safe(() -> drop.refreshNotes("")), 900);
-        handler.postDelayed(() -> safe(() -> features.refreshOfflineCache("")), 1100);
-        handler.postDelayed(() -> safe(() -> features.archiveCheck()), 3000);
-        safe(this::preconnectSpeedDial);
-        safe(this::scheduleDownloadPoll);
-        safe(() -> drop.registerBattery());
-        safe(this::prefer120Hz);
-        safe(this::registerPredictiveBack);
+        // Everything non-essential waits until the first screen is up.
+        handler.postDelayed(() -> {
+            safe(this::loadShieldAsync);
+            safe(() -> { if (downloadEngine == null) downloadEngine =
+                new DownloadEngine(this, prefs, () -> runOnUiThread(this::syncSoon)); });
+            safe(this::seedDefaults);
+            safe(() -> { if (bgAudioOn()) startMediaService(); });
+            safe(this::scheduleHibernation);
+            safe(() -> drop.refreshNotes(""));
+            safe(() -> features.refreshOfflineCache(""));
+            safe(this::preconnectSpeedDial);
+            safe(this::scheduleDownloadPoll);
+            safe(() -> drop.registerBattery());
+            safe(this::prefer120Hz);
+            safe(this::registerPredictiveBack);
+            if (uiReady) sync();
+        }, 1600);
+        handler.postDelayed(() -> safe(() -> features.archiveCheck()), 4500);
         pendingAction = getIntent() == null ? null
             : getIntent().getStringExtra("soraAction");
 
@@ -688,6 +720,99 @@ public class MainActivity extends Activity {
             pageBox.setVisibility(pageVisible() ? View.VISIBLE : View.GONE);
     }
 
+    /** Native home shown instantly; stays usable if the HTML UI fails. */
+    void buildFallback() {
+        fallbackBox = new LinearLayout(this);
+        fallbackBox.setOrientation(LinearLayout.VERTICAL);
+        fallbackBox.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        fallbackBox.setBackgroundColor(Color.rgb(5,5,7));
+        fallbackBox.setPadding(dp(24), dp(72), dp(24), dp(24));
+        TextView star = new TextView(this);
+        star.setText("\u2733"); star.setTextSize(44);
+        star.setTextColor(Color.rgb(224,122,95));
+        star.setGravity(android.view.Gravity.CENTER);
+        fallbackBox.addView(star);
+        TextView title = new TextView(this);
+        title.setText("Sora"); title.setTextSize(40);
+        title.setTextColor(Color.WHITE);
+        title.setGravity(android.view.Gravity.CENTER);
+        fallbackBox.addView(title);
+        fallbackStatus = new TextView(this);
+        String crash = prefs.getString("lastCrash", "");
+        fallbackStatus.setText(crash.isEmpty() ? "Loading\u2026"
+            : "Last crash saved. Search here or tap Retry UI.");
+        fallbackStatus.setTextColor(Color.rgb(154,154,158));
+        fallbackStatus.setTextSize(13);
+        fallbackStatus.setGravity(android.view.Gravity.CENTER);
+        fallbackStatus.setPadding(0, dp(10), 0, dp(18));
+        fallbackBox.addView(fallbackStatus);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        fallbackInput = new EditText(this);
+        fallbackInput.setHint("Search or enter URL");
+        fallbackInput.setTextColor(Color.WHITE);
+        fallbackInput.setHintTextColor(Color.rgb(154,154,158));
+        fallbackInput.setSingleLine(true);
+        fallbackInput.setBackgroundColor(Color.rgb(26,26,30));
+        fallbackInput.setPadding(dp(16), dp(12), dp(16), dp(12));
+        row.addView(fallbackInput, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView go = new TextView(this);
+        go.setText("  Go  "); go.setTextSize(16); go.setTextColor(Color.BLACK);
+        go.setBackgroundColor(Color.WHITE);
+        go.setPadding(dp(14), dp(12), dp(14), dp(12));
+        go.setOnClickListener(v -> fallbackGo());
+        row.addView(go);
+        fallbackBox.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        TextView retry = new TextView(this);
+        retry.setText("Retry UI"); retry.setTextSize(15);
+        retry.setTextColor(Color.rgb(224,122,95));
+        retry.setGravity(android.view.Gravity.CENTER);
+        retry.setPadding(0, dp(22), 0, dp(10));
+        retry.setOnClickListener(v -> {
+            fallbackStatus.setText("Reloading UI\u2026");
+            uiReady = false;
+            if (uiWeb != null) {
+                uiWeb.setVisibility(View.VISIBLE);
+                safe(() -> uiWeb.clearCache(true));
+                uiWeb.loadUrl("file:///android_asset/ui/index.html");
+            }
+            handler.postDelayed(() -> { if (!uiReady)
+                showFallbackProblem("UI still not responding. Search above works."); }, 5000);
+        });
+        fallbackBox.addView(retry);
+        root.addView(fallbackBox, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    void showFallbackProblem(String msg) {
+        runOnUiThread(() -> {
+            if (fallbackBox == null || uiReady) return;
+            fallbackBox.setVisibility(View.VISIBLE);
+            if (fallbackStatus != null) fallbackStatus.setText(msg);
+        });
+    }
+
+    void fallbackGo() {
+        String q = fallbackInput == null ? "" : fallbackInput.getText().toString().trim();
+        if (q.isEmpty() || tabs.isEmpty()) return;
+        String url = (q.startsWith("http://") || q.startsWith("https://")) ? q
+            : (!q.contains(" ") && q.contains(".")) ? "https://" + q
+            : SoraSearchEngine.searchUrl(q, engineId());
+        if (uiWeb != null) uiWeb.setVisibility(View.GONE);
+        fallbackCompact = true;
+        // Shrink fallback to a top bar so the page shows underneath.
+        fallbackBox.setGravity(android.view.Gravity.TOP);
+        fallbackBox.setPadding(dp(12), dp(36), dp(12), dp(8));
+        for (int i = 0; i < fallbackBox.getChildCount(); i++) {
+            View c = fallbackBox.getChildAt(i);
+            if (c instanceof TextView && i < 3) c.setVisibility(View.GONE);
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2);
+        fallbackBox.setLayoutParams(lp);
+        fallbackBox.setBackgroundColor(Color.argb(235, 5, 5, 7));
+        loadIn(cur(), url);
+        refreshTabVisibility();
+    }
+
     /**
      * Route touches in the page area directly to the active page WebView,
      * bypassing the transparent UI WebView on top. The toolbar / composer /
@@ -782,6 +907,11 @@ public class MainActivity extends Activity {
         switch (action) {
             case "ready":
                 uiReady = true;
+                if (fallbackBox != null) fallbackBox.setVisibility(View.GONE);
+                if (uiWeb != null) {
+                    uiWeb.setVisibility(View.VISIBLE);
+                    uiWeb.setBackgroundColor(Color.TRANSPARENT);
+                }
                 if (lastKbDp > 0)
                     evalUi("window.nativeKeyboard && nativeKeyboard(" + lastKbDp + ")");
                 sync();
@@ -1339,7 +1469,7 @@ public class MainActivity extends Activity {
             d.put("passwords", drop.passwordsMasked());
             d.put("drop", drop.dropStateJson());
             d.put("speedDial", jsonArr("speedDial"));
-            JSONArray allDl = downloadEngine.toJson();
+            JSONArray allDl = downloadEngine == null ? new JSONArray() : downloadEngine.toJson();
             JSONArray dmDl = downloadsJson();
             for (int i = 0; i < dmDl.length(); i++) allDl.put(dmDl.get(i));
             d.put("downloads", allDl);
@@ -2130,7 +2260,7 @@ public class MainActivity extends Activity {
     void scheduleDownloadPoll() {
         handler.postDelayed(new Runnable() {
             @Override public void run() {
-                if ((hasActiveDownload() || downloadEngine.hasActive()) && !uiOverlay) sync();
+                if ((hasActiveDownload() || (downloadEngine != null && downloadEngine.hasActive())) && !uiOverlay) sync();
                 handler.postDelayed(this, 2500L);
             }
         }, 2500L);
