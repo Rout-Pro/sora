@@ -255,6 +255,7 @@ public class MainActivity extends Activity {
     WebView snifferWeb;
     Tab snifferForTab;
     SecureKeys secureKeys;
+    UpgradeFeatures features;
     SoraAIEngine aiEngine;
     final SoraWebEngine webEngine = new SoraWebEngine();
     final java.util.concurrent.atomic.AtomicInteger suggestGen =
@@ -327,6 +328,8 @@ public class MainActivity extends Activity {
         trackersTotal = prefs.getLong("trackersBlocked", 0);
         loadShieldAsync();
         downloadEngine = new DownloadEngine(this, prefs, () -> runOnUiThread(this::syncSoon));
+        features = new UpgradeFeatures(this);
+        features.refreshOfflineCache("");
         seedDefaults();
 
         getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -409,6 +412,7 @@ public class MainActivity extends Activity {
 
         if (bgAudioOn()) startMediaService();
         scheduleHibernation();
+        handler.postDelayed(() -> features.archiveCheck(), 3000);
         preconnectSpeedDial();
         scheduleDownloadPoll();
 
@@ -550,13 +554,15 @@ public class MainActivity extends Activity {
      * the page until it ends, so scrolling never drops mid-swipe.
      */
     @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (features != null && features.handlePinch(ev)) return true;
         int action = ev.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             routingToPage = false;
             if (pageVisible() && !uiOverlay && cur().web != null) {
                 float y = ev.getY();
                 int top = statusInset + dp(60);
-                int bottom = root.getHeight() - navInset - dp(232);
+                int reserve = (features != null && features.readBarVisible) ? 302 : 232;
+                int bottom = root.getHeight() - navInset - dp(reserve);
                 if (imePx > 0) bottom = Math.min(bottom, root.getHeight() - imePx - dp(140));
                 if (y > top && y < bottom) routingToPage = true;
             }
@@ -719,11 +725,22 @@ public class MainActivity extends Activity {
             }
             case "downloadChoice": {
                 String url = p.optString("url", "").trim();
-                if (!url.isEmpty())
-                    downloadEngine.start(url, p.optString("title", ""),
-                        p.optString("quality", ""), null, null, cur().url);
-                uiToast("Download started — progress in Origin Island / Tools");
-                sync();
+                boolean toVault = boolVal(p, "vault", false);
+                Runnable startDl = () -> {
+                    if (!url.isEmpty())
+                        downloadEngine.start(url, p.optString("title", ""),
+                            p.optString("quality", ""), null, null, cur().url,
+                            toVault);
+                    uiToast(toVault
+                        ? "Downloading to Private Vault 🔒"
+                        : "Download started — progress in Origin Island / Tools");
+                    sync();
+                };
+                if (toVault) features.gateVault(() -> {
+                    features.vaultUnlocked = true;
+                    startDl.run();
+                });
+                else startDl.run();
                 break;
             }
             case "dlPause": downloadEngine.pause(p.optLong("id", -1)); break;
@@ -797,6 +814,35 @@ public class MainActivity extends Activity {
                 sync();
                 break;
             case "clearData": clearData(); break;
+            case "agent": features.agentExtract(); break;
+            case "agentCommand": features.agentCommand(p.optString("cmd", "")); break;
+            case "agentGate": features.agentGate(p); break;
+            case "readAloud": features.readAloud(p.optString("text", "")); break;
+            case "readAloudControl":
+                features.readAloudControl(p.optString("action", "pause")); break;
+            case "readAloudSpeed":
+                features.readAloudSpeed(p.optDouble("speed", 1)); break;
+            case "vaultOpen": features.vaultOpen(); break;
+            case "vaultLock": features.vaultLock(); uiToast("Vault locked"); break;
+            case "vaultFile":
+                features.vaultFileAction(p.optString("name", ""),
+                    p.optString("action", "open")); break;
+            case "moveDownloadToVault":
+                features.moveDownloadToVault(p.optLong("id", -1)); break;
+            case "moveBookmarkToVault":
+                features.moveBookmarkToVault(p.optInt("folder", -1),
+                    p.optInt("index", -1)); break;
+            case "translatePage":
+                features.translatePage(p.optString("target", "auto")); break;
+            case "translateRevert": features.translateRevert(); break;
+            case "archiveTab": features.archiveTabById(p.optLong("id", -1)); break;
+            case "restoreArchived": features.restoreArchived(p.optInt("index", -1)); break;
+            case "deleteArchived": features.deleteArchived(p.optInt("index", -1)); break;
+            case "saveOffline": features.saveOffline(); break;
+            case "offlineSearch":
+                features.refreshOfflineCache(p.optString("q", "")); break;
+            case "offlineOpen": features.offlineOpen(p.optLong("id", -1)); break;
+            case "offlineDelete": features.offlineDelete(p.optLong("id", -1)); break;
             default: break;
         }
     }
@@ -988,6 +1034,25 @@ public class MainActivity extends Activity {
                     SoraSearchEngine.engineId(p.optString("value", "google")));
                 break;
             }
+            case "pinchSummarize":
+                e.putBoolean("pinchSummarize", boolVal(p, "value", true));
+                break;
+            case "autoArchive": {
+                String v = p.optString("value", "7d");
+                if (!v.equals("never") && !v.equals("24h") && !v.equals("7d"))
+                    v = "7d";
+                e.putString("autoArchive", v);
+                e.apply();
+                features.archiveCheck();
+                sync();
+                return;
+            }
+            case "ttsLang":
+                e.putString("ttsLang", p.optString("value", "auto"));
+                break;
+            case "translateTarget":
+                e.putString("translateTarget", p.optString("value", "auto"));
+                break;
             case "aiCard":
                 e.putBoolean("aiCard", boolVal(p, "value", false));
                 break;
@@ -1053,6 +1118,8 @@ public class MainActivity extends Activity {
             d.put("activeTabId", cur().id);
             d.put("history", jsonArr("history"));
             d.put("bookmarks", jsonArr("bookmarkFolders"));
+            d.put("archivedTabs", features.archivedJson());
+            d.put("offlineLibrary", features.offlineCache);
             d.put("speedDial", jsonArr("speedDial"));
             JSONArray allDl = downloadEngine.toJson();
             JSONArray dmDl = downloadsJson();
@@ -1091,6 +1158,11 @@ public class MainActivity extends Activity {
             s.put("aiConfigured", aiConfigured());
             s.put("keysConfigured", secureKeys.configuredJson());
             s.put("turbo", turboOn());
+            s.put("pinchSummarize", features.pinchOn());
+            s.put("autoArchive", features.autoArchive());
+            s.put("ttsLang", prefs.getString("ttsLang", "auto"));
+            s.put("translateTarget", prefs.getString("translateTarget", "auto"));
+            s.put("translated", features.translated);
             int hot = 0, frozen = 0;
             for (Tab t : tabs) {
                 if (t.web != null) hot++;
@@ -1351,6 +1423,7 @@ public class MainActivity extends Activity {
                     if (i != active && !t.hibernated && t.web != null && !t.home
                             && now - t.lastActive > 10 * 60 * 1000L) hibernate(t);
                 }
+                if (features != null) features.archiveCheck();
                 handler.postDelayed(this, 60 * 1000L);
             }
         }, 60 * 1000L);
@@ -1513,6 +1586,7 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onPageFinished(WebView v, String url) {
+            if (tab == cur() && features != null) features.translated = false;
             tab.url = url;
             String title = v.getTitle();
             if (title != null && !title.isEmpty()) tab.title = title;
@@ -1997,6 +2071,8 @@ public class MainActivity extends Activity {
 
     void startMediaService() {
         Intent in = new Intent(this, MediaService.class);
+        in.putExtra("mode", "media");
+        in.putExtra("title", "Sora background audio");
         try {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(in);
             else startService(in);
@@ -2850,6 +2926,9 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (features != null && features.vaultViewerOpen) {
+            features.closeVaultViewer(); return;
+        }
         if (customView != null) { hideCustomView(); return; }
         if (uiOverlay) {
             evalUi("(function(){"
@@ -2877,7 +2956,15 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** MediaService notification / MediaSession delegate. */
+    public void readAloudControl(String action) {
+        runOnUiThread(() -> {
+            if (features != null) features.readAloudControl(action);
+        });
+    }
+
     @Override protected void onPause() {
+        if (features != null) features.vaultLock();
         if (!bgAudioOn())
             for (Tab t : tabs) if (t.web != null) t.web.onPause();
         super.onPause();
@@ -2885,12 +2972,15 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (features != null && !features.vaultUnlocked && uiReady)
+            evalUi("window.closeVaultSheet && closeVaultSheet()");
         for (Tab t : tabs) if (t.web != null) t.web.onResume();
         if (uiWeb != null) uiWeb.onResume();
         handler.postDelayed(this::checkClipboard, 600);
     }
 
     @Override protected void onDestroy() {
+        if (features != null) features.destroyTts();
         handler.removeCallbacksAndMessages(null);
         stopService(new Intent(this, MediaService.class));
         for (Tab t : new ArrayList<>(tabs)) destroyTabWeb(t);
