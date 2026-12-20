@@ -1,6 +1,6 @@
 plugins{id("com.android.application")}
 android{namespace="com.gyan.sora";compileSdk=36
- defaultConfig{applicationId="com.gyan.sora";minSdk=24;targetSdk=34;versionCode=13;versionName="3.4.4"}
+ defaultConfig{applicationId="com.gyan.sora";minSdk=24;targetSdk=34;versionCode=14;versionName="3.4.5"}
  signingConfigs{create("release"){val ks=System.getenv("SORA_KEYSTORE_FILE");if(!ks.isNullOrBlank()){storeFile=file(ks);storePassword=System.getenv("SORA_KEYSTORE_PASSWORD");keyAlias=System.getenv("SORA_KEY_ALIAS");keyPassword=System.getenv("SORA_KEY_PASSWORD")}}}
  buildTypes{release{isMinifyEnabled=false;isShrinkResources=false;proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"),"proguard-rules.pro");signingConfig=if(System.getenv("SORA_KEYSTORE_FILE").isNullOrBlank())signingConfigs.getByName("debug")else signingConfigs.getByName("release")}}
  androidResources{noCompress+="mp4"}
