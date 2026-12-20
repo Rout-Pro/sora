@@ -36,7 +36,7 @@ public class SecureKeys {
 
     public SecureKeys(SharedPreferences prefs) {
         this.prefs = prefs;
-        migrateLegacy();
+        try { migrateLegacy(); } catch (Throwable ignored) {}
     }
 
     /** Old single-key slot (aiKeyEnc) moves into its provider slot once. */
