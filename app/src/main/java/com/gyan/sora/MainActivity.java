@@ -63,6 +63,12 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.gyan.sora.engine.SecureKeys;
+import com.gyan.sora.engine.SoraAIEngine;
+import com.gyan.sora.engine.SoraSearchEngine;
+import com.gyan.sora.engine.SoraWebEngine;
+import com.gyan.sora.engine.TabPoolManager;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONTokener;
@@ -173,6 +179,8 @@ public class MainActivity extends Activity {
         boolean hibernated = false;
         long lastActive = System.currentTimeMillis();
         Bundle state;
+        int scrollY = 0;
+        Bitmap thumbnail;
         Tab(long id, boolean incognito) { this.id = id; this.incognito = incognito; }
     }
 
@@ -246,6 +254,13 @@ public class MainActivity extends Activity {
     FrameLayout splitDivider;
     WebView snifferWeb;
     Tab snifferForTab;
+    SecureKeys secureKeys;
+    SoraAIEngine aiEngine;
+    final SoraWebEngine webEngine = new SoraWebEngine();
+    final java.util.concurrent.atomic.AtomicInteger suggestGen =
+        new java.util.concurrent.atomic.AtomicInteger();
+    final java.util.concurrent.atomic.AtomicInteger hybridGen =
+        new java.util.concurrent.atomic.AtomicInteger();
 
     int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
     Tab cur() { return tabs.get(active); }
@@ -255,7 +270,12 @@ public class MainActivity extends Activity {
     boolean forceDarkOn() { return prefs.getBoolean("forceDark", true); }
     boolean desktopOn() { return prefs.getBoolean("desktop", false); }
     boolean bgAudioOn() { return prefs.getBoolean("bgAudio", false); }
-    String engineLabel() { return prefs.getString("engineLabel", "Sora AI ✦"); }
+    boolean turboOn() { return prefs.getBoolean("turbo", false); }
+    String engineId() {
+        return SoraSearchEngine.engineId(prefs.getString("engineLabel", "google"));
+    }
+    String engineLabel() { return SoraSearchEngine.engineLabel(engineId()); }
+    boolean aiCardOn() { return prefs.getBoolean("aiCard", false); }
 
     void haptic() {
         if (root != null) root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
@@ -301,6 +321,8 @@ public class MainActivity extends Activity {
         super.onCreate(saved);
         instance = this;
         prefs = getSharedPreferences("sora", MODE_PRIVATE);
+        secureKeys = new SecureKeys(prefs);
+        aiEngine = new SoraAIEngine(secureKeys);
         blockedTotal = prefs.getLong("blocked", 0);
         trackersTotal = prefs.getLong("trackersBlocked", 0);
         loadShieldAsync();
@@ -387,6 +409,7 @@ public class MainActivity extends Activity {
 
         if (bgAudioOn()) startMediaService();
         scheduleHibernation();
+        preconnectSpeedDial();
         scheduleDownloadPoll();
 
         String intentUrl = intentUrl(getIntent());
@@ -635,6 +658,7 @@ public class MainActivity extends Activity {
             }
             case "switchTab": {
                 haptic();
+                aiEngine.cancel(); hybridGen.incrementAndGet();
                 Tab t = tabById(p.optLong("id", -1));
                 if (t != null) switchTo(t);
                 break;
@@ -665,6 +689,14 @@ public class MainActivity extends Activity {
             case "bookmark": haptic(); toggleBookmark(); break;
             case "reload":
                 if (!cur().home && cur().web != null) cur().web.reload();
+                break;
+            case "back":
+                if (!cur().home && cur().web != null && cur().web.canGoBack())
+                    cur().web.goBack();
+                break;
+            case "forward":
+                if (!cur().home && cur().web != null && cur().web.canGoForward())
+                    cur().web.goForward();
                 break;
             case "goHome":
                 haptic();
@@ -740,8 +772,27 @@ public class MainActivity extends Activity {
             case "addFolder": addFolder(p.optString("name", "")); break;
             case "pickBgVideo": pickBgVideo(); break;
             case "saveAiKey": saveAiKey(p.optString("key", "")); break;
+            case "saveProviderKey": {
+                String provider = p.optString("provider", "");
+                boolean ok = secureKeys.save(provider, p.optString("key", ""));
+                uiToast(ok ? "Key saved securely in this app"
+                    : "Paste a valid key first");
+                sync();
+                break;
+            }
+            case "clearProviderKeys":
+                secureKeys.clearAll();
+                uiToast("All API keys removed");
+                sync();
+                break;
+            case "suggest": suggest(p.optString("q", ""), p.optLong("seq", 0)); break;
+            case "suggestCancel": suggestGen.incrementAndGet(); break;
+            case "aiCancel": aiEngine.cancel(); hybridGen.incrementAndGet(); break;
+            case "compareTabs": compareTabs(); break;
+            case "askAi": aiAnswer(p.optString("q", "")); break;
+            case "clearCache": clearEngineCache(); break;
             case "clearAiKey":
-                prefs.edit().remove("aiKeyEnc").remove("aiKeyIv").apply();
+                secureKeys.clearAll();
                 uiToast("AI key removed");
                 sync();
                 break;
@@ -752,21 +803,9 @@ public class MainActivity extends Activity {
 
     void loadUrlAction(JSONObject p) {
         String input = p.optString("input", "").trim();
-        String url = p.optString("url", "").trim();
-        String query = p.optString("query", "").trim();
         String engine = p.optString("engine", engineLabel());
         boolean inc = boolVal(p, "incognito", cur().incognito);
-        Runnable go = () -> {
-            navTab = 0; screen = "webpage";
-            if (!query.isEmpty()) {
-                loadIn(cur(), searchUrl(query, engine));
-                if (engine != null && engine.startsWith("Sora AI")) aiAnswer(query);
-            } else if (!url.isEmpty() && !url.contains("sora.search")) {
-                loadIn(cur(), url.startsWith("http") ? url : "https://" + url);
-            } else if (!input.isEmpty()) {
-                submitInput(input, engine);
-            }
-        };
+        Runnable go = () -> submitInput(input, engine);
         if (inc && !cur().incognito) {
             gateIncognito(() -> { openNewTab(true); go.run(); });
         } else {
@@ -774,38 +813,122 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 3-way intent router: URL / AI question (hybrid) / web search. */
     void submitInput(String input, String engine) {
-        String q = input.trim();
+        String q = input == null ? "" : input.trim();
         if (q.isEmpty()) return;
+        suggestGen.incrementAndGet();
         navTab = 0; screen = "webpage";
-        if (looksLikeUrl(q)) {
-            loadIn(cur(), q.startsWith("http") ? q : "https://" + q);
-        } else {
-            loadIn(cur(), searchUrl(q, engine));
-            if (engine != null && engine.startsWith("Sora AI")) aiAnswer(q);
+        if (SoraSearchEngine.looksLikeUrl(q)) {
+            aiEngine.cancel(); hybridGen.incrementAndGet();
+            loadIn(cur(), SoraSearchEngine.normalizeUrl(q));
+            return;
         }
+        // AI answer card is OFF by default: it appears only when the user
+        // enabled it in Settings, or explicitly taps Spark / Ask Sora.
+        if (aiCardOn() && SoraSearchEngine.isQuestion(q)) {
+            hybridSearch(q, engineId());
+            return;
+        }
+        aiEngine.cancel(); hybridGen.incrementAndGet();
+        loadIn(cur(), SoraSearchEngine.searchUrl(q, engine));
     }
 
-    boolean looksLikeUrl(String q) {
-        return !q.contains(" ") && q.contains(".") && !q.endsWith(".")
-            && q.matches("[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+");
+    /** Live snippets + cited streaming answer card above the results. */
+    void hybridSearch(String query, String engine) {
+        final int gen = hybridGen.incrementAndGet();
+        loadIn(cur(), SoraSearchEngine.searchUrl(query, engine));
+        uiAi("Sora AI", "Searching live sources…");
+        bgPool.execute(() -> {
+            java.util.List<SoraSearchEngine.Snippet> snippets =
+                SoraSearchEngine.fetchSnippets(query, secureKeys,
+                    () -> gen != hybridGen.get());
+            if (gen != hybridGen.get()) return;
+            StringBuilder prompt = new StringBuilder();
+            prompt.append("Answer the question crisply using the live sources below. ")
+                .append("Cite sources inline as [1], [2] matching the list. ")
+                .append("If sources are thin, say so and answer from general knowledge.\n\n")
+                .append("Question: ").append(query).append("\n\nSources:\n");
+            JSONArray sources = new JSONArray();
+            for (int i = 0; i < snippets.size(); i++) {
+                SoraSearchEngine.Snippet sn = snippets.get(i);
+                prompt.append("[").append(i + 1).append("] ").append(sn.title)
+                    .append(" (").append(sn.url).append(")\n")
+                    .append(sn.text == null ? "" : sn.text.substring(
+                        0, Math.min(sn.text.length(), 700)))
+                    .append("\n\n");
+                try {
+                    sources.put(new JSONObject().put("title",
+                        sn.title == null || sn.title.isEmpty() ? sn.url : sn.title)
+                        .put("url", sn.url));
+                } catch (Exception ignored) {}
+            }
+            runOnUiThread(() -> {
+                if (gen != hybridGen.get()) return;
+                if (uiReady) evalUi("window.nativeAiSources && nativeAiSources("
+                    + sources.toString() + "," + JSONObject.quote(query) + ")");
+            });
+            streamAi(prompt.toString(), "Sora AI", SoraAIEngine.Task.FAST);
+        });
     }
+
+    void suggest(String query, long seq) {
+        final int gen = suggestGen.incrementAndGet();
+        String q = query == null ? "" : query.trim();
+        if (q.length() < 2) return;
+        if (SoraSearchEngine.looksLikeUrl(q))
+            webEngine.preconnect(hostOf(SoraSearchEngine.normalizeUrl(q)));
+        bgPool.execute(() -> {
+            java.util.List<String> sugg = SoraSearchEngine.autocomplete(q,
+                () -> gen != suggestGen.get());
+            if (gen != suggestGen.get() || sugg.isEmpty()) return;
+            JSONArray arr = new JSONArray();
+            for (String x : sugg) arr.put(x);
+            runOnUiThread(() -> {
+                if (gen == suggestGen.get() && uiReady)
+                    evalUi("window.nativeSuggest && nativeSuggest(" + seq + ","
+                        + arr.toString() + ")");
+            });
+        });
+    }
+
+    void preconnectSpeedDial() {
+        java.util.List<String> hosts = new ArrayList<>();
+        JSONArray dial = jsonArr("speedDial");
+        for (int i = 0; i < dial.length(); i++) {
+            JSONObject o = dial.optJSONObject(i);
+            if (o != null) hosts.add(hostOf(o.optString("url", "")));
+        }
+        webEngine.preconnectAll(hosts);
+    }
+
+    void clearEngineCache() {
+        for (Tab t : tabs) if (t.web != null) t.web.clearCache(true);
+        bgPool.execute(() -> {
+            deleteRecursive(getCacheDir());
+            runOnUiThread(() -> {
+                uiToast("Engine cache cleared");
+                sync();
+            });
+        });
+    }
+
+    static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        File[] kids = f.listFiles();
+        if (kids != null) for (File k : kids) deleteRecursive(k);
+        if (!f.getName().equals("WebView")) f.delete();
+    }
+
+    boolean looksLikeUrl(String q) { return SoraSearchEngine.looksLikeUrl(q); }
 
     String searchUrl(String query, String engine) {
-        String e;
-        try { e = URLEncoder.encode(query, "UTF-8"); }
-        catch (Exception ex) { e = query; }
-        if (engine != null && engine.contains("DuckDuckGo"))
-            return "https://duckduckgo.com/?q=" + e;
-        if (engine != null && engine.contains("Brave"))
-            return "https://search.brave.com/search?q=" + e;
-        return "https://www.google.com/search?q=" + e;
+        return SoraSearchEngine.searchUrl(query, engine);
     }
 
     String smartUrl(String q) {
         q = q.trim();
-        if (q.startsWith("http://") || q.startsWith("https://")) return q;
-        if (looksLikeUrl(q)) return "https://" + q;
+        if (looksLikeUrl(q)) return SoraSearchEngine.normalizeUrl(q);
         return searchUrl(q, engineLabel());
     }
 
@@ -841,17 +964,33 @@ public class MainActivity extends Activity {
                 e.apply();
                 for (Tab t : tabs)
                     if (t.web != null)
-                        t.web.getSettings().setUserAgentString(on ? DESKTOP_UA : null);
+                        t.web.getSettings().setUserAgentString(on ? DESKTOP_UA : cleanMobileUa(t.web.getSettings()));
                 if (!cur().home && cur().web != null) cur().web.reload();
                 uiToast("Desktop site " + (on ? "on" : "off"));
                 sync();
                 return;
             }
+            case "turbo": {
+                boolean on = boolVal(p, "value", false);
+                e.putBoolean("turbo", on);
+                e.apply();
+                for (Tab t : tabs)
+                    if (t.web != null)
+                        t.web.getSettings().setLoadsImagesAutomatically(!on);
+                if (on) preconnectSpeedDial();
+                uiToast(on ? "Turbo Mode on — lite data + pre-connect"
+                    : "Turbo Mode off");
+                sync();
+                return;
+            }
             case "engine": {
-                String label = p.optString("value", "Sora AI ✦");
-                e.putString("engineLabel", label);
+                e.putString("engineLabel",
+                    SoraSearchEngine.engineId(p.optString("value", "google")));
                 break;
             }
+            case "aiCard":
+                e.putBoolean("aiCard", boolVal(p, "value", false));
+                break;
             case "accent":
                 e.putString("accentHex", p.optString("value", "#E07A5F"));
                 if (p.has("glow")) e.putString("accentGlow", p.optString("glow", ""));
@@ -933,6 +1072,8 @@ public class MainActivity extends Activity {
             s.put("nanoBananaEnabled", prefs.getBoolean("nano", true));
             s.put("incognitoPinEnabled", prefs.getBoolean("incognitoLock", false));
             s.put("searchEngine", engineLabel());
+            s.put("searchEngineId", engineId());
+            s.put("aiCard", aiCardOn());
             s.put("accent", prefs.getString("accentHex", "#E07A5F"));
             s.put("videoBlur", prefs.getFloat("videoBlur", 10f));
             s.put("videoDim", prefs.getFloat("videoDim", 0.42f));
@@ -948,6 +1089,18 @@ public class MainActivity extends Activity {
             s.put("siteHost", hostOf(cur().url));
             s.put("splitActive", splitTabId > 0);
             s.put("aiConfigured", aiConfigured());
+            s.put("keysConfigured", secureKeys.configuredJson());
+            s.put("turbo", turboOn());
+            int hot = 0, frozen = 0;
+            for (Tab t : tabs) {
+                if (t.web != null) hot++;
+                else if (t.hibernated) frozen++;
+            }
+            s.put("hotTabs", hot);
+            s.put("frozenTabs", frozen);
+            s.put("ramSavedMb", TabPoolManager.ramSavedEstimateMb(frozen));
+            s.put("cacheSize", SoraWebEngine.humanBytes(
+                SoraWebEngine.cacheSizeBytes(this)));
             s.put("bgVideoName", prefs.getString("bgVideoName", "Cosmic Eye video"));
             File bg = new File(getFilesDir(), "bg_custom.mp4");
             if (bg.exists()) s.put("bgVideoUri", "file://" + bg.getAbsolutePath());
@@ -962,6 +1115,10 @@ public class MainActivity extends Activity {
                 page.put("incognito", cur().incognito);
                 page.put("sniffed", !cur().streams.isEmpty());
                 page.put("themeColor", cur().themeColor);
+                page.put("title", cur().title);
+                page.put("canGoBack", cur().web != null && cur().web.canGoBack());
+                page.put("canGoForward",
+                    cur().web != null && cur().web.canGoForward());
                 d.put("page", page);
             }
             evalUi("window.nativeSync && nativeSync(" + d.toString() + ")");
@@ -987,13 +1144,24 @@ public class MainActivity extends Activity {
         active = tabs.indexOf(t);
         navTab = 0; screen = "home";
         refreshTabVisibility();
+        enforceTabPool();
         sync();
+    }
+
+    /** Max 4 hot WebViews: freeze oldest inactive tabs beyond that. */
+    void enforceTabPool() {
+        java.util.List<Tab> victims = TabPoolManager.freezeCandidates(tabs,
+            t -> t.web != null,
+            t -> t == cur() || t.id == splitTabId,
+            t -> t.lastActive);
+        for (Tab v : victims) hibernate(v);
     }
 
     void switchTo(Tab t) {
         active = tabs.indexOf(t);
         t.lastActive = System.currentTimeMillis();
         if (t.hibernated || t.web == null) wakeTab(t);
+        enforceTabPool();
         navTab = 0;
         screen = t.home ? "home" : "webpage";
         refreshTabVisibility();
@@ -1091,7 +1259,10 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(!t.incognito);
-        s.setCacheMode(t.incognito ? WebSettings.LOAD_NO_CACHE : WebSettings.LOAD_DEFAULT);
+        s.setCacheMode(t.incognito ? WebSettings.LOAD_NO_CACHE
+            : SoraWebEngine.isOnline(this) ? WebSettings.LOAD_DEFAULT
+            : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        s.setLoadsImagesAutomatically(!turboOn());
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
         s.setBuiltInZoomControls(true);
@@ -1103,7 +1274,7 @@ public class MainActivity extends Activity {
         s.setGeolocationEnabled(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         if (Build.VERSION.SDK_INT >= 26) s.setSafeBrowsingEnabled(true);
-        if (desktopOn()) s.setUserAgentString(DESKTOP_UA);
+        s.setUserAgentString(desktopOn() ? DESKTOP_UA : cleanMobileUa(s));
         applyForceDark(w);
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -1114,6 +1285,17 @@ public class MainActivity extends Activity {
             enqueueDownload(url, "", ua, cd, mime, t));
         pageBox.addView(w, new FrameLayout.LayoutParams(-1, -1));
         w.setVisibility(View.GONE);
+    }
+
+    /** Default WebView UA minus the "; wv" / "Version/x" WebView markers,
+     *  so sites serve their normal mobile Chrome experience. */
+    static String cleanMobileUa(WebSettings s) {
+        String ua = s.getUserAgentString();
+        if (ua == null || ua.isEmpty())
+            return "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 "
+                + "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+        ua = ua.replace("; wv", "").replaceAll(" Version/[0-9.]+", "");
+        return ua;
     }
 
     void applyForceDark(WebView w) {
@@ -1141,6 +1323,11 @@ public class MainActivity extends Activity {
 
     void loadIn(Tab t, String url) {
         if (t.hibernated || t.web == null) wakeTab(t);
+        if (!t.incognito)
+            t.web.getSettings().setCacheMode(SoraWebEngine.isOnline(this)
+                ? WebSettings.LOAD_DEFAULT
+                : WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        webEngine.preconnect(hostOf(url));
         t.home = false;
         t.url = url;
         t.title = hostOf(url);
@@ -1151,6 +1338,7 @@ public class MainActivity extends Activity {
         navTab = 0; screen = "webpage";
         refreshTabVisibility();
         t.web.loadUrl(url);
+        enforceTabPool();
         sync();
     }
 
@@ -1169,8 +1357,21 @@ public class MainActivity extends Activity {
     }
 
     void hibernate(Tab t) {
+        if (t.web == null) { t.hibernated = true; return; }
         t.state = new Bundle();
         try { t.web.saveState(t.state); } catch (Exception ignored) {}
+        try {
+            t.scrollY = t.web.getScrollY();
+            if (t.web.getWidth() > 0 && t.web.getHeight() > 0) {
+                Bitmap full = Bitmap.createBitmap(t.web.getWidth(),
+                    t.web.getHeight(), Bitmap.Config.ARGB_8888);
+                android.graphics.Canvas canvas = new android.graphics.Canvas(full);
+                t.web.draw(canvas);
+                t.thumbnail = Bitmap.createScaledBitmap(full, 180,
+                    Math.max(1, 180 * full.getHeight() / full.getWidth()), true);
+                full.recycle();
+            }
+        } catch (Exception ignored) {}
         destroyTabWeb(t);
         t.hibernated = true;
     }
@@ -1180,8 +1381,17 @@ public class MainActivity extends Activity {
         t.lastActive = System.currentTimeMillis();
         if (t.web == null) attachTab(t);
         if (t.state != null) {
-            try { t.web.restoreState(t.state); } catch (Exception ignored) {}
+            boolean restored = false;
+            try { restored = t.web.restoreState(t.state) != null; }
+            catch (Exception ignored) {}
             t.state = null;
+            if (!restored && !t.home && t.url != null) t.web.loadUrl(t.url);
+            if (t.scrollY > 0) {
+                final int y = t.scrollY;
+                t.web.postDelayed(() -> {
+                    if (t.web != null) t.web.scrollTo(0, y);
+                }, 600);
+            }
         } else if (!t.home && t.url != null) {
             t.web.loadUrl(t.url);
         }
@@ -1235,24 +1445,48 @@ public class MainActivity extends Activity {
         @Override public boolean shouldOverrideUrlLoading(
                 WebView v, WebResourceRequest req) {
             String url = req.getUrl() == null ? "" : req.getUrl().toString();
-            String host = req.getUrl() == null ? "" : req.getUrl().getHost();
-            if (adblockOn() && (shieldHost(host)
-                    || url.toLowerCase(Locale.US).contains("popunder"))
-                    && !whitelist().contains(hostOf(tab.url))) {
-                blockedTotal++;
-                prefs.edit().putLong("blocked", blockedTotal).apply();
-                syncSoon();
-                return true; // popup / redirect ad blocked
+            String lower = url.toLowerCase(Locale.US);
+            // Web navigation always stays inside Sora.
+            if (lower.startsWith("http://") || lower.startsWith("https://")
+                    || lower.startsWith("about:") || lower.startsWith("data:")
+                    || lower.startsWith("blob:")) {
+                String host = req.getUrl() == null ? "" : req.getUrl().getHost();
+                if (req.isForMainFrame() && adblockOn() && shieldHost(host)
+                        && !whitelist().contains(hostOf(tab.url))
+                        && !host.equals(hostOf(tab.url))) {
+                    blockedTotal++;
+                    prefs.edit().putLong("blocked", blockedTotal).apply();
+                    syncSoon();
+                    return true; // ad redirect blocked
+                }
+                return false;
             }
-            if (url.startsWith("http://") || url.startsWith("https://")
-                    || url.startsWith("about:") || url.startsWith("data:")
-                    || url.startsWith("blob:")) return false;
+            // Dangerous / internal schemes never leave the WebView.
+            if (lower.startsWith("javascript:") || lower.startsWith("file:")
+                    || lower.startsWith("content:") || lower.startsWith("view-source:"))
+                return true;
+            // Safe external schemes hand off to the right app.
             try {
-                Intent in = url.startsWith("intent://")
-                    ? Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
-                    : new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                Intent in;
+                if (lower.startsWith("intent://")) {
+                    in = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                    String fallback = in.getStringExtra("browser_fallback_url");
+                    if (fallback != null && fallback.startsWith("http")) {
+                        v.loadUrl(fallback);
+                        return true;
+                    }
+                } else if (lower.startsWith("tel:") || lower.startsWith("mailto:")
+                        || lower.startsWith("sms:") || lower.startsWith("smsto:")
+                        || lower.startsWith("geo:") || lower.startsWith("market:")) {
+                    in = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                } else {
+                    return true; // unknown scheme: stay put, no crash
+                }
+                in.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(in);
-            } catch (Exception ignored) {}
+            } catch (Exception e) {
+                if (tab == cur()) uiToast("No app found to open that link");
+            }
             return true;
         }
 
@@ -1296,6 +1530,23 @@ public class MainActivity extends Activity {
                 android.webkit.WebResourceError err) {
             if (req.isForMainFrame() && tab == cur())
                 uiToast("Page failed to load — check connection");
+        }
+
+        @Override public boolean onRenderProcessGone(WebView v,
+                android.webkit.RenderProcessGoneDetail detail) {
+            // Heavy page killed the renderer: rebuild this tab, never crash Sora.
+            runOnUiThread(() -> {
+                String url = tab.url;
+                destroyTabWeb(tab);
+                tab.hibernated = false;
+                tab.state = null;
+                attachTab(tab);
+                if (!tab.home && url != null) tab.web.loadUrl(url);
+                refreshTabVisibility();
+                if (tab == cur()) uiToast("Page renderer recovered — tab reloaded");
+                syncSoon();
+            });
+            return true;
         }
 
         @Override public void onReceivedSslError(WebView v,
@@ -1664,13 +1915,20 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------ reader / voice / qr
 
+    static final String READABILITY_JS =
+        "(function(max){var clone=document.body?document.body.cloneNode(true):null;"
+        + "if(!clone)return '';"
+        + "clone.querySelectorAll('script,style,nav,header,footer,aside,form,"
+        + "iframe,[class*=\"ad-\"],[class*=\"advert\"],[class*=\"cookie\"],"
+        + "[class*=\"newsletter\"],[class*=\"popup\"]').forEach(function(e){e.remove()});"
+        + "var a=clone.querySelector('article')||clone.querySelector('main')||clone;"
+        + "var t=(a.innerText||'').replace(/\\n{3,}/g,'\\n\\n').trim();"
+        + "return t.substring(0,max)})(";
+
     void extractPageText(int maxChars, ValueCallback<String> cb) {
         Tab t = cur();
         if (t.home || t.web == null) { cb.onReceiveValue(""); return; }
-        t.web.evaluateJavascript(
-            "(function(){var a=document.querySelector('article')"
-            + "||document.querySelector('main')||document.body;"
-            + "var t=a?a.innerText:'';return t.substring(0," + maxChars + ")})()",
+        t.web.evaluateJavascript(READABILITY_JS + maxChars + ")",
             v -> cb.onReceiveValue(decodeJsString(v)));
     }
 
@@ -1787,70 +2045,57 @@ public class MainActivity extends Activity {
 
     // -------------------------------------------------------------------- AI
 
-    boolean aiConfigured() { return prefs.contains("aiKeyEnc"); }
-
-    SecretKey aiSecretKey() throws Exception {
-        KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
-        ks.load(null);
-        if (ks.containsAlias(AI_KEY_ALIAS))
-            return ((KeyStore.SecretKeyEntry) ks.getEntry(AI_KEY_ALIAS, null)).getSecretKey();
-        KeyGenerator gen = KeyGenerator.getInstance(
-            KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
-        gen.init(new KeyGenParameterSpec.Builder(AI_KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .build());
-        return gen.generateKey();
-    }
+    boolean aiConfigured() { return secureKeys.hasAnyAi(); }
 
     void saveAiKey(String key) {
         String k = key == null ? "" : key.trim();
         if (k.isEmpty()) { uiToast("Paste an API key first"); return; }
-        try {
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, aiSecretKey());
-            byte[] enc = cipher.doFinal(k.getBytes(StandardCharsets.UTF_8));
-            prefs.edit()
-                .putString("aiKeyEnc", Base64.encodeToString(enc, Base64.NO_WRAP))
-                .putString("aiKeyIv",
-                    Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
-                .apply();
-            uiToast("AI key saved securely on this phone");
-        } catch (Exception e) {
-            uiToast("Could not save the AI key securely");
-        }
+        String provider = k.startsWith("gsk_") ? SecureKeys.GROQ
+            : k.startsWith("sk-or") ? SecureKeys.OPENROUTER : SecureKeys.GEMINI;
+        uiToast(secureKeys.save(provider, k)
+            ? "AI key saved securely in this app"
+            : "Could not save the AI key securely");
         sync();
-    }
-
-    /** Decrypted key, or null. Never logged, never synced to the UI. */
-    String aiKey() {
-        try {
-            String enc = prefs.getString("aiKeyEnc", null);
-            String iv = prefs.getString("aiKeyIv", null);
-            if (enc == null || iv == null) return null;
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, aiSecretKey(),
-                new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
-            return new String(cipher.doFinal(Base64.decode(enc, Base64.NO_WRAP)),
-                StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     void aiNotConfigured() {
         uiAi("Sora AI — NOT CONFIGURED",
-            "Add your own Gemini, Groq or OpenRouter API key in Settings → Sora AI "
-            + "to enable AI answers. The key stays encrypted on this phone.");
+            "Add your own Groq, Gemini or OpenRouter API key in Settings → "
+            + "API Keys & Engine. Keys stay encrypted in this app only.");
+    }
+
+    /** Streaming answer into the Liquid Glass AI card, token by token. */
+    void streamAi(String prompt, String title, SoraAIEngine.Task task) {
+        uiAi(title, "");
+        aiEngine.stream(prompt, task, new SoraAIEngine.Listener() {
+            @Override public void onProvider(String label) {
+                runOnUiThread(() -> {
+                    if (uiReady) evalUi("window.onSoraAIProvider && onSoraAIProvider("
+                        + JSONObject.quote(label) + ")");
+                });
+            }
+            @Override public void onToken(String token) {
+                runOnUiThread(() -> {
+                    if (uiReady) evalUi("window.onSoraAIStream && onSoraAIStream("
+                        + JSONObject.quote(token) + ")");
+                });
+            }
+            @Override public void onDone(String label) {
+                runOnUiThread(() -> {
+                    if (uiReady) evalUi("window.onSoraAIDone && onSoraAIDone("
+                        + JSONObject.quote(label) + ")");
+                });
+            }
+            @Override public void onError(String message) {
+                runOnUiThread(() -> uiAi(title, message));
+            }
+        });
     }
 
     void aiAnswer(String query) {
-        if (!aiConfigured()) { aiNotConfigured(); return; }
-        uiAi("Sora AI", "Thinking…");
-        callAi("Answer this question clearly and concisely. "
+        streamAi("Answer this question clearly and concisely. "
             + "Use short paragraphs or bullets where helpful.\n\nQuestion: " + query,
-            "Sora AI");
+            "Sora AI", SoraAIEngine.Task.FAST);
     }
 
     void spark() {
@@ -1858,7 +2103,7 @@ public class MainActivity extends Activity {
             uiToast("Open a page first, then tap ✦");
             return;
         }
-        extractPageText(8000, text -> {
+        extractPageText(12000, text -> {
             String body = text == null ? "" : text.trim();
             if (body.isEmpty()) {
                 uiAi("Sora AI", "No readable text found on this page.");
@@ -1870,9 +2115,9 @@ public class MainActivity extends Activity {
                     + "\n\n(Offline extract — add an AI key in Settings for a real Sora AI summary.)");
                 return;
             }
-            uiAi("Sora AI", "Summarizing page…");
-            callAi("Summarize this web page in 3-4 short bullet points. "
-                + "Only use what is in the text.\n\n" + body, "Sora AI summary");
+            streamAi("Summarize this web page in 3-4 short bullet points. "
+                + "Only use what is in the text.\n\n" + body,
+                "Sora AI summary", SoraAIEngine.Task.LONG);
         });
     }
 
@@ -1906,14 +2151,12 @@ public class MainActivity extends Activity {
             .setPositiveButton("Ask", (d, w) -> {
                 String q = input.getText().toString().trim();
                 if (q.isEmpty()) return;
-                if (!aiConfigured()) { aiNotConfigured(); return; }
-                extractPageText(8000, text -> {
-                    uiAi("Ask Sora", "Thinking…");
-                    callAi("Answer the question using only this web page text. "
-                        + "If the page does not contain the answer, say so.\n\n"
-                        + "Question: " + q + "\n\nPage text:\n"
-                        + (text == null ? "" : text), "Ask Sora");
-                });
+                extractPageText(12000, text -> streamAi(
+                    "Answer the question using only this web page text. "
+                    + "If the page does not contain the answer, say so.\n\n"
+                    + "Question: " + q + "\n\nPage text:\n"
+                    + (text == null ? "" : text),
+                    "Ask Sora", SoraAIEngine.Task.LONG));
             })
             .setNegativeButton("Cancel", null)
             .show();
@@ -1929,123 +2172,38 @@ public class MainActivity extends Activity {
                     uiToast("Select some text first");
                     return;
                 }
-                if (!aiConfigured()) { aiNotConfigured(); return; }
-                uiAi(translate ? "Translate" : "Ask Sora", "Thinking…");
                 String prompt = translate
                     ? "Translate this text: if it is Hindi (Devanagari or Hinglish) "
                         + "translate to English, otherwise translate to Hindi. "
                         + "Reply with only the translation.\n\n" + selected
                     : "Explain this selected text clearly and concisely:\n\n" + selected;
-                callAi(prompt, translate ? "Translate" : "Ask Sora");
+                streamAi(prompt, translate ? "Translate" : "Ask Sora",
+                    SoraAIEngine.Task.FAST);
             });
     }
 
-    /** Provider is chosen by key prefix: AIza=Gemini, gsk_=Groq, sk-or=OpenRouter. */
-    void callAi(String prompt, String title) {
-        final String key = aiKey();
-        if (key == null) { aiNotConfigured(); return; }
-        new Thread(() -> {
-            String result;
-            try {
-                if (key.startsWith("AIza")) result = callGemini(key, prompt);
-                else if (key.startsWith("gsk_"))
-                    result = callChatCompletions(
-                        "https://api.groq.com/openai/v1/chat/completions",
-                        key, "llama-3.3-70b-versatile", prompt);
-                else if (key.startsWith("sk-or"))
-                    result = callChatCompletions(
-                        "https://openrouter.ai/api/v1/chat/completions",
-                        key, "meta-llama/llama-3.3-70b-instruct:free", prompt);
-                else result = "This key format is not recognised. Sora AI supports "
-                    + "Gemini (AIza…), Groq (gsk_…) and OpenRouter (sk-or…) keys.";
-            } catch (Exception e) {
-                result = "AI request failed: " + e.getMessage();
-            }
-            final String text = result;
-            runOnUiThread(() -> uiAi(title, text));
-        }).start();
-    }
-
-    String callGemini(String key, String prompt) throws Exception {
-        JSONObject part = new JSONObject().put("text", prompt);
-        JSONObject content = new JSONObject()
-            .put("parts", new JSONArray().put(part));
-        JSONObject body = new JSONObject()
-            .put("contents", new JSONArray().put(content));
-        String resp = httpPost(
-            "https://generativelanguage.googleapis.com/v1beta/models/"
-                + "gemini-2.0-flash:generateContent?key="
-                + URLEncoder.encode(key, "UTF-8"),
-            body.toString(), null);
-        JSONObject json = new JSONObject(resp);
-        JSONArray candidates = json.optJSONArray("candidates");
-        if (candidates != null && candidates.length() > 0) {
-            JSONObject first = candidates.optJSONObject(0);
-            JSONObject c = first == null ? null : first.optJSONObject("content");
-            JSONArray parts = c == null ? null : c.optJSONArray("parts");
-            if (parts != null && parts.length() > 0) {
-                String text = parts.optJSONObject(0).optString("text", "");
-                if (!text.isEmpty()) return text.trim();
-            }
+    /** Compare current tab with the next open page tab. */
+    void compareTabs() {
+        Tab first = cur();
+        Tab second = null;
+        for (Tab t : tabs)
+            if (t != first && !t.home && t.web != null) { second = t; break; }
+        if (first.home || first.web == null || second == null) {
+            uiToast("Open two pages first, then Compare Tabs");
+            return;
         }
-        return aiErrorText(json);
+        final Tab other = second;
+        extractPageText(12000, textA -> {
+            other.web.evaluateJavascript(READABILITY_JS + "12000)", v -> {
+                String textB = decodeJsString(v);
+                streamAi("Compare these two web pages: what each covers, key "
+                    + "differences, and which is more useful for what. Short bullets.\n\n"
+                    + "Page A (" + first.title + "):\n" + textA
+                    + "\n\nPage B (" + other.title + "):\n" + textB,
+                    "Compare Tabs", SoraAIEngine.Task.LONG);
+            });
+        });
     }
-
-    String callChatCompletions(String endpoint, String key, String model,
-            String prompt) throws Exception {
-        JSONObject message = new JSONObject()
-            .put("role", "user").put("content", prompt);
-        JSONObject body = new JSONObject()
-            .put("model", model)
-            .put("messages", new JSONArray().put(message));
-        String resp = httpPost(endpoint, body.toString(), "Bearer " + key);
-        JSONObject json = new JSONObject(resp);
-        JSONArray choices = json.optJSONArray("choices");
-        if (choices != null && choices.length() > 0) {
-            JSONObject first = choices.optJSONObject(0);
-            JSONObject msg = first == null ? null : first.optJSONObject("message");
-            String text = msg == null ? "" : msg.optString("content", "");
-            if (!text.isEmpty()) return text.trim();
-        }
-        return aiErrorText(json);
-    }
-
-    String aiErrorText(JSONObject json) {
-        JSONObject err = json.optJSONObject("error");
-        String msg = err == null ? "" : err.optString("message", "");
-        if (msg.isEmpty() && err != null) msg = err.toString();
-        if (msg.length() > 300) msg = msg.substring(0, 300);
-        return "AI provider returned no answer"
-            + (msg.isEmpty() ? "." : ": " + msg);
-    }
-
-    String httpPost(String endpoint, String jsonBody, String authHeader)
-            throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
-        conn.setRequestMethod("POST");
-        conn.setConnectTimeout(30000);
-        conn.setReadTimeout(60000);
-        conn.setDoOutput(true);
-        conn.setRequestProperty("Content-Type", "application/json");
-        if (authHeader != null) conn.setRequestProperty("Authorization", authHeader);
-        try (OutputStream out = conn.getOutputStream()) {
-            out.write(jsonBody.getBytes(StandardCharsets.UTF_8));
-        }
-        int code = conn.getResponseCode();
-        InputStream in = code >= 200 && code < 300
-            ? conn.getInputStream() : conn.getErrorStream();
-        if (in == null) throw new Exception("HTTP " + code);
-        StringBuilder sb = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(in, StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) sb.append(line);
-        } finally {
-            conn.disconnect();
-        }
-        return sb.toString();
-    }
-
 
     // ---------------------------------------------------- shield cosmetics
 
@@ -2416,6 +2574,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------- burn
 
     void burnAll() {
+        aiEngine.cancel(); hybridGen.incrementAndGet();
         haptic();
         if (uiReady) evalUi("window.nativeBurn && nativeBurn()");
         closeSplit();
