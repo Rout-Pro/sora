@@ -21,6 +21,7 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.net.Uri;
@@ -720,6 +721,16 @@ public class MainActivity extends Activity {
             pageBox.setVisibility(pageVisible() ? View.VISIBLE : View.GONE);
     }
 
+    /** Visual skin only: frosted-glass style rounded surface for the native fallback. */
+    GradientDrawable glassBg(int radiusDp, int fill, int stroke) {
+        GradientDrawable d = new GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            new int[]{fill, Color.rgb(18,18,24)});
+        d.setCornerRadius(dp(radiusDp));
+        d.setStroke(Math.max(1, dp(1)), stroke);
+        return d;
+    }
+
     /** Native home shown instantly; stays usable if the HTML UI fails. */
     void buildFallback() {
         fallbackBox = new LinearLayout(this);
@@ -753,12 +764,12 @@ public class MainActivity extends Activity {
         fallbackInput.setTextColor(Color.WHITE);
         fallbackInput.setHintTextColor(Color.rgb(154,154,158));
         fallbackInput.setSingleLine(true);
-        fallbackInput.setBackgroundColor(Color.rgb(26,26,30));
+        fallbackInput.setBackground(glassBg(24, Color.argb(235,44,44,54), Color.argb(70,255,255,255)));
         fallbackInput.setPadding(dp(16), dp(12), dp(16), dp(12));
         row.addView(fallbackInput, new LinearLayout.LayoutParams(0, -2, 1f));
         TextView go = new TextView(this);
         go.setText("  Go  "); go.setTextSize(16); go.setTextColor(Color.BLACK);
-        go.setBackgroundColor(Color.WHITE);
+        go.setBackground(glassBg(24, Color.rgb(245,244,240), Color.argb(90,255,255,255)));
         go.setPadding(dp(14), dp(12), dp(14), dp(12));
         go.setOnClickListener(v -> fallbackGo());
         row.addView(go);
