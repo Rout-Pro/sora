@@ -4,4 +4,9 @@
 <item name="android:statusBarColor">#0A0A0F</item>
 <item name="android:navigationBarColor">#0A0A0F</item>
 <item name="android:colorAccent">#2EE66B</item>
-</style></resources>
+</style><style name="Theme.Sora.Mini" parent="android:Theme.Translucent.NoTitleBar">
+<item name="android:windowBackground">@android:color/transparent</item>
+<item name="android:windowIsTranslucent">true</item>
+<item name="android:windowNoTitle">true</item>
+</style>
+</resources>
