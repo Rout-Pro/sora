@@ -11,7 +11,7 @@ import android.widget.RemoteViews;
 public class SoraWidgetProvider extends AppWidgetProvider {
     @Override public void onUpdate(Context context, AppWidgetManager manager,
             int[] appWidgetIds) {
-        for (int id : appWidgetIds) {
+        for (int id : appWidgetIds) { try {
             RemoteViews views = new RemoteViews(context.getPackageName(),
                 R.layout.widget_sora);
             views.setOnClickPendingIntent(R.id.widget_search,
@@ -23,6 +23,7 @@ public class SoraWidgetProvider extends AppWidgetProvider {
             views.setOnClickPendingIntent(R.id.widget_incognito,
                 actionIntent(context, "incognito", 4));
             manager.updateAppWidget(id, views);
+            } catch (Throwable ignored) {}
         }
     }
 
