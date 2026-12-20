@@ -43,3 +43,22 @@ incognito lock, background audio foreground service, PiP, video sniffer).
 - AI answer card is OFF by default (Settings toggle); Spark/Ask Sora are explicit.
   With the toggle on, questions get live snippets (Tavily/Serper/Exa keys or
   DuckDuckGo) and a cited streaming answer card.
+
+## v3.4.0 — Drop, Passwords, Notes, Mini-Browser
+- Sora Drop: local Wi-Fi HTTP dashboard (PIN + QR) for phone↔PC tabs,
+  clipboard and files; no cloud, no login, auto-stop on toggle off/exit.
+- Encrypted password manager (AES-256-GCM, Android Keystore): login-form
+  detection, biometric/PIN-gated autofill, save prompt (never in incognito),
+  strong-password generator, Settings search/reveal/copy/delete.
+- Floating mini-browser sheet for external links (Settings toggle),
+  drag-down dismiss, Expand in Sora.
+- Notes & web clipper (SQLite): selection clip, page clip with screenshot,
+  manual notes, search, pin, .txt/.md export.
+- Immersive scroll-hide bars, Android 13+ predictive back,
+  anti-fingerprinting (canvas/WebGL noise, battery-API block,
+  tracking-parameter stripping).
+- Home widget (search/voice/QR/incognito), app shortcuts, per-site control
+  sheet (shield/dark/desktop/JS/location/mic/camera/clear data), DevTools
+  (console/source/network/JS eval), .sorabackup export/restore via SAF
+  (passwords/API keys never included), battery-aware BG-video pause,
+  120Hz display-mode request, lifecycle cleanup.
