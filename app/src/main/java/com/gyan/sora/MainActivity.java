@@ -4,6 +4,18 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.app.PictureInPictureParams;
+import android.app.role.RoleManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.media.AudioManager;
+import android.print.PageRange;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintDocumentInfo;
+import android.provider.MediaStore;
+import android.provider.Settings;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
@@ -47,6 +59,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -71,6 +85,8 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -150,6 +166,8 @@ public class MainActivity extends Activity {
         String title = "Sora Start";
         String url = null;
         String sniffed = "";
+        final java.util.LinkedHashSet<String> streams = new java.util.LinkedHashSet<>();
+        String themeColor = "";
         boolean incognito;
         boolean home = true;
         boolean hibernated = false;
@@ -216,6 +234,18 @@ public class MainActivity extends Activity {
     int statusInset = 0, navInset = 0, imePx = 0, lastKbDp = -1;
     boolean routingToPage = false;
     boolean syncQueued = false;
+    DownloadEngine downloadEngine;
+    final ExecutorService bgPool = Executors.newCachedThreadPool();
+    volatile HashSet<String> shieldHosts = new HashSet<>();
+    volatile java.util.List<String> shieldPatterns = new ArrayList<>();
+    volatile boolean shieldLoaded = false;
+    long trackersTotal = 0;
+    String lastClipboardUrl = "";
+    long splitTabId = -1;
+    float splitRatio = 0.5f;
+    FrameLayout splitDivider;
+    WebView snifferWeb;
+    Tab snifferForTab;
 
     int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
     Tab cur() { return tabs.get(active); }
@@ -272,6 +302,9 @@ public class MainActivity extends Activity {
         instance = this;
         prefs = getSharedPreferences("sora", MODE_PRIVATE);
         blockedTotal = prefs.getLong("blocked", 0);
+        trackersTotal = prefs.getLong("trackersBlocked", 0);
+        loadShieldAsync();
+        downloadEngine = new DownloadEngine(this, prefs, () -> runOnUiThread(this::syncSoon));
         seedDefaults();
 
         getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -373,11 +406,72 @@ public class MainActivity extends Activity {
     }
 
     String intentUrl(Intent intent) {
-        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return null;
+        if (intent == null) return null;
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+            return extractUrl(text);
+        }
+        if (!Intent.ACTION_VIEW.equals(intent.getAction())) return null;
         Uri d = intent.getData();
         if (d == null) return null;
         String s = d.toString();
         return (s.startsWith("http://") || s.startsWith("https://")) ? s : null;
+    }
+
+    static String extractUrl(String text) {
+        if (text == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+            .compile("https?://[^\\s]+").matcher(text);
+        return m.find() ? m.group() : null;
+    }
+
+    /** Layer 1 blocklist loads off the UI thread; built-in hosts apply until ready. */
+    void loadShieldAsync() {
+        bgPool.execute(() -> {
+            HashSet<String> hosts = new HashSet<>();
+            java.util.List<String> patterns = new ArrayList<>();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                    getAssets().open("blocklist.txt"), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    line = line.trim();
+                    if (line.isEmpty() || line.startsWith("#")) continue;
+                    if (line.startsWith("PATTERN ")) patterns.add(line.substring(8));
+                    else hosts.add(line);
+                }
+            } catch (Exception ignored) {}
+            shieldHosts = hosts;
+            shieldPatterns = patterns;
+            shieldLoaded = true;
+        });
+    }
+
+    boolean shieldHost(String host) {
+        return isAdHost(host) || hostMatches(shieldHosts, host);
+    }
+
+    boolean shieldPattern(String lowerUrl) {
+        for (String pat : shieldPatterns)
+            if (lowerUrl.contains(pat)) return true;
+        return lowerUrl.contains("/ads/") || lowerUrl.contains("popunder")
+            || lowerUrl.contains("/adserver") || lowerUrl.contains("/prebid");
+    }
+
+    void checkClipboard() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) return;
+            ClipData clip = cm.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return;
+            CharSequence text = clip.getItemAt(0).coerceToText(this);
+            String url = extractUrl(text == null ? null : text.toString());
+            if (url != null && !url.equals(lastClipboardUrl)
+                    && (tabs.isEmpty() || !url.equals(cur().url))) {
+                lastClipboardUrl = url;
+                if (uiReady) evalUi("window.nativeClipboard && nativeClipboard("
+                    + JSONObject.quote(url) + ")");
+            }
+        } catch (Exception ignored) {}
     }
 
     void seedDefaults() {
@@ -417,8 +511,10 @@ public class MainActivity extends Activity {
         for (int i = 0; i < tabs.size(); i++) {
             Tab t = tabs.get(i);
             if (t.web != null)
-                t.web.setVisibility(i == active ? View.VISIBLE : View.GONE);
+                t.web.setVisibility(i == active || t.id == splitTabId
+                    ? View.VISIBLE : View.GONE);
         }
+        if (splitTabId > 0) layoutSplit();
         if (pageBox != null)
             pageBox.setVisibility(pageVisible() ? View.VISIBLE : View.GONE);
     }
@@ -443,9 +539,15 @@ public class MainActivity extends Activity {
             }
         }
         if (routingToPage && !tabs.isEmpty() && cur().web != null) {
+            Tab target = cur();
+            Tab split = tabById(splitTabId);
+            if (split != null && split.web != null
+                    && ev.getY() - pageBox.getTop() > pageBox.getHeight() * splitRatio + dp(34))
+                target = split;
             MotionEvent copy = MotionEvent.obtain(ev);
-            copy.offsetLocation(-pageBox.getLeft(), -pageBox.getTop());
-            boolean handled = cur().web.dispatchTouchEvent(copy);
+            copy.offsetLocation(-pageBox.getLeft(),
+                -pageBox.getTop() - (target == split ? split.web.getTop() : 0));
+            boolean handled = target.web.dispatchTouchEvent(copy);
             copy.recycle();
             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
                 routingToPage = false;
@@ -572,17 +674,48 @@ public class MainActivity extends Activity {
                 sync();
                 break;
             case "downloadSniffed":
-                if (cur().sniffed == null || cur().sniffed.isEmpty())
+                if (cur().streams.isEmpty())
                     uiToast("No video found on this page yet — play the video first");
-                else enqueueDownload(cur().sniffed, "Video", null, null, null, cur());
+                else showQualityPicker(new ArrayList<>(cur().streams), cur());
                 break;
             case "download": {
                 String url = p.optString("url", "").trim();
                 if (!url.startsWith("http://") && !url.startsWith("https://"))
-                    uiToast("Paste a direct media URL first");
-                else enqueueDownload(url, p.optString("quality", ""), null, null, null, cur());
+                    uiToast("Paste a video or page link first");
+                else startUniversalDownload(url, p.optString("quality", ""));
                 break;
             }
+            case "downloadChoice": {
+                String url = p.optString("url", "").trim();
+                if (!url.isEmpty())
+                    downloadEngine.start(url, p.optString("title", ""),
+                        p.optString("quality", ""), null, null, cur().url);
+                uiToast("Download started — progress in Origin Island / Tools");
+                sync();
+                break;
+            }
+            case "dlPause": downloadEngine.pause(p.optLong("id", -1)); break;
+            case "dlResume": downloadEngine.resume(p.optLong("id", -1)); break;
+            case "dlCancel": downloadEngine.cancel(p.optLong("id", -1)); break;
+            case "dlRetry": downloadEngine.retry(p.optLong("id", -1)); break;
+            case "clipboardOpen": {
+                String url = p.optString("url", lastClipboardUrl);
+                if (url != null && !url.isEmpty()) loadIn(cur(), url);
+                break;
+            }
+            case "clipboardDownload": {
+                String url = p.optString("url", lastClipboardUrl);
+                if (url != null && !url.isEmpty()) startUniversalDownload(url, "");
+                break;
+            }
+            case "defaultBrowser": requestDefaultBrowser(); break;
+            case "dohSettings": openPrivateDnsSettings(); break;
+            case "whitelistSite": toggleWhitelist(); break;
+            case "splitScreen": toggleSplit(p.optLong("id", -1)); break;
+            case "splitSwap": splitSwap(); break;
+            case "splitClose": closeSplit(); break;
+            case "burn": burnAll(); break;
+            case "savePdf": savePdf(); break;
             case "pip": enterPip(); break;
             case "pipClose": mediaControl("pause"); break;
             case "mediaControl": mediaControl(p.optString("action", "pause")); break;
@@ -684,6 +817,11 @@ public class MainActivity extends Activity {
             case "adblock": e.putBoolean("adblock", boolVal(p, "value", true)); break;
             case "tracker": e.putBoolean("tracker", boolVal(p, "value", true)); break;
             case "cookieBlock": e.putBoolean("cookieBlock", boolVal(p, "value", true)); break;
+            case "doh": e.putString("doh", p.optString("value", "off")); break;
+            case "usSpeed": e.putBoolean("usSpeed", boolVal(p, "value", false)); break;
+            case "usSkip": e.putBoolean("usSkip", boolVal(p, "value", true)); break;
+            case "usReader": e.putBoolean("usReader", boolVal(p, "value", false)); break;
+            case "usScrollbar": e.putBoolean("usScrollbar", boolVal(p, "value", true)); break;
             case "nano": e.putBoolean("nano", boolVal(p, "value", true)); break;
             case "incognitoLock":
                 e.putBoolean("incognitoLock", boolVal(p, "value", false));
@@ -777,9 +915,12 @@ public class MainActivity extends Activity {
             d.put("history", jsonArr("history"));
             d.put("bookmarks", jsonArr("bookmarkFolders"));
             d.put("speedDial", jsonArr("speedDial"));
-            d.put("downloads", downloadsJson());
+            JSONArray allDl = downloadEngine.toJson();
+            JSONArray dmDl = downloadsJson();
+            for (int i = 0; i < dmDl.length(); i++) allDl.put(dmDl.get(i));
+            d.put("downloads", allDl);
             d.put("adsBlocked", blockedTotal);
-            d.put("trackersBlocked", 0);
+            d.put("trackersBlocked", trackersTotal);
             double savedMb = Math.round(blockedTotal * 0.045 * 10) / 10.0;
             d.put("dataSavedMb", savedMb);
 
@@ -797,6 +938,15 @@ public class MainActivity extends Activity {
             s.put("videoDim", prefs.getFloat("videoDim", 0.42f));
             s.put("glassIntensity", prefs.getFloat("glassIntensity", 26f));
             s.put("bgAudio", bgAudioOn());
+            s.put("doh", prefs.getString("doh", "off"));
+            s.put("usSpeed", prefs.getBoolean("usSpeed", false));
+            s.put("usSkip", prefs.getBoolean("usSkip", true));
+            s.put("usReader", prefs.getBoolean("usReader", false));
+            s.put("usScrollbar", prefs.getBoolean("usScrollbar", true));
+            s.put("shieldHosts", shieldHosts.size());
+            s.put("siteWhitelisted", whitelist().contains(hostOf(cur().url)));
+            s.put("siteHost", hostOf(cur().url));
+            s.put("splitActive", splitTabId > 0);
             s.put("aiConfigured", aiConfigured());
             s.put("bgVideoName", prefs.getString("bgVideoName", "Cosmic Eye video"));
             File bg = new File(getFilesDir(), "bg_custom.mp4");
@@ -810,7 +960,8 @@ public class MainActivity extends Activity {
                 JSONObject page = new JSONObject();
                 page.put("url", cur().home || cur().url == null ? "" : cur().url);
                 page.put("incognito", cur().incognito);
-                page.put("sniffed", cur().sniffed != null && !cur().sniffed.isEmpty());
+                page.put("sniffed", !cur().streams.isEmpty());
+                page.put("themeColor", cur().themeColor);
                 d.put("page", page);
             }
             evalUi("window.nativeSync && nativeSync(" + d.toString() + ")");
@@ -994,6 +1145,7 @@ public class MainActivity extends Activity {
         t.url = url;
         t.title = hostOf(url);
         t.sniffed = "";
+        t.streams.clear();
         t.lastActive = System.currentTimeMillis();
         active = tabs.indexOf(t);
         navTab = 0; screen = "webpage";
@@ -1052,21 +1204,29 @@ public class MainActivity extends Activity {
             String lower = url.toLowerCase(Locale.US);
             int q = lower.indexOf('?');
             String path = q >= 0 ? lower.substring(0, q) : lower;
-            if ((path.endsWith(".mp4") || path.endsWith(".m3u8") || path.endsWith(".webm"))
-                    && !isAdHost(host)) {
-                if (!url.equals(tab.sniffed)) {
+            boolean media = path.endsWith(".mp4") || path.endsWith(".m3u8")
+                || path.endsWith(".webm") || path.endsWith(".mpd")
+                || path.endsWith(".mp3") || path.endsWith(".m4a")
+                || lower.contains("videoplayback");
+            if (media && !shieldHost(host)) {
+                if (tab.streams.add(url)) {
                     tab.sniffed = url;
                     if (tab == cur()) runOnUiThread(MainActivity.this::syncSoon);
                 }
             }
-
             if (req.isForMainFrame()) return null;
-            boolean block = (adblockOn() && isAdHost(host))
-                || (trackerOn() && isTrackerHost(host));
-            if (!block) return null;
             if (whitelist().contains(hostOf(tab.url))) return null;
-            blockedTotal++;
-            prefs.edit().putLong("blocked", blockedTotal).apply();
+            boolean tracker = isTrackerHost(host);
+            boolean block = (adblockOn() && (shieldHost(host) || shieldPattern(lower)))
+                || (trackerOn() && tracker);
+            if (!block) return null;
+            if (tracker && trackerOn()) {
+                trackersTotal++;
+                prefs.edit().putLong("trackersBlocked", trackersTotal).apply();
+            } else {
+                blockedTotal++;
+                prefs.edit().putLong("blocked", blockedTotal).apply();
+            }
             runOnUiThread(MainActivity.this::syncSoon);
             return new WebResourceResponse("text/plain", "utf-8",
                 new ByteArrayInputStream(new byte[0]));
@@ -1076,7 +1236,8 @@ public class MainActivity extends Activity {
                 WebView v, WebResourceRequest req) {
             String url = req.getUrl() == null ? "" : req.getUrl().toString();
             String host = req.getUrl() == null ? "" : req.getUrl().getHost();
-            if (adblockOn() && isAdHost(host)
+            if (adblockOn() && (shieldHost(host)
+                    || url.toLowerCase(Locale.US).contains("popunder"))
                     && !whitelist().contains(hostOf(tab.url))) {
                 blockedTotal++;
                 prefs.edit().putLong("blocked", blockedTotal).apply();
@@ -1096,7 +1257,7 @@ public class MainActivity extends Activity {
         }
 
         @Override public void onPageStarted(WebView v, String url, Bitmap fav) {
-            if (!url.equals(tab.url)) tab.sniffed = "";
+            if (!url.equals(tab.url)) { tab.sniffed = ""; tab.streams.clear(); }
             tab.url = url;
             tab.home = false;
             tab.lastActive = System.currentTimeMillis();
@@ -1113,29 +1274,18 @@ public class MainActivity extends Activity {
             }
         }
 
+        @Override public void onPageCommitVisible(WebView v, String url) {
+            injectShieldCosmetics(v);
+        }
+
         @Override public void onPageFinished(WebView v, String url) {
             tab.url = url;
             String title = v.getTitle();
             if (title != null && !title.isEmpty()) tab.title = title;
-            String css = "";
-            if (adblockOn()) {
-                css += "ins.adsbygoogle,[id^=\"google_ads\"],[class*=\"ad-banner\"],"
-                    + "[class*=\"advert\"],.taboola,.outbrain,[data-ad],[data-ad-slot],"
-                    + "iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"]"
-                    + "{display:none!important;height:0!important;min-height:0!important}";
-            }
-            if (cookieBlockOn()) {
-                css += "[class*=\"cookie\"],[id*=\"cookie\"],[class*=\"consent\"],"
-                    + "[id*=\"consent\"],[class*=\"gdpr\"],[id*=\"gdpr\"]"
-                    + "{display:none!important}";
-            }
-            if (!css.isEmpty()) {
-                v.evaluateJavascript(
-                    "(function(){var s=document.getElementById('sora-css');"
-                    + "if(!s){s=document.createElement('style');s.id='sora-css';"
-                    + "document.documentElement.appendChild(s)}"
-                    + "s.textContent=" + JSONObject.quote(css) + "})()", null);
-            }
+            injectShieldCosmetics(v);
+            injectUserscripts(v);
+            extractThemeColor(v, tab);
+            extractDomStreams(v, tab);
             if (forceDarkOn()) injectForceDarkCss(v);
             if (!tab.incognito && url != null && url.startsWith("http"))
                 addHistory(tab.title, url);
@@ -1172,6 +1322,13 @@ public class MainActivity extends Activity {
 
         @Override public boolean onCreateWindow(WebView v, boolean dialog,
                 boolean userGesture, android.os.Message msg) {
+            if (!userGesture && adblockOn()
+                    && !whitelist().contains(hostOf(tab.url))) {
+                blockedTotal++;
+                prefs.edit().putLong("blocked", blockedTotal).apply();
+                syncSoon();
+                return false; // pop-under / auto popup blocked
+            }
             // Popup / target=_blank opens as a real new tab.
             Tab t = createTab(tab.incognito);
             WebView.WebViewTransport transport = (WebView.WebViewTransport) msg.obj;
@@ -1190,6 +1347,7 @@ public class MainActivity extends Activity {
             customCb = cb;
             fullBox.removeAllViews();
             fullBox.addView(view, new FrameLayout.LayoutParams(-1, -1));
+            fullBox.addView(new GestureView(), new FrameLayout.LayoutParams(-1, -1));
             fullBox.setVisibility(View.VISIBLE);
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
             refreshTabVisibility();
@@ -1371,7 +1529,7 @@ public class MainActivity extends Activity {
     void scheduleDownloadPoll() {
         handler.postDelayed(new Runnable() {
             @Override public void run() {
-                if (hasActiveDownload() && !uiOverlay) sync();
+                if ((hasActiveDownload() || downloadEngine.hasActive()) && !uiOverlay) sync();
                 handler.postDelayed(this, 2500L);
             }
         }, 2500L);
@@ -1888,6 +2046,583 @@ public class MainActivity extends Activity {
         return sb.toString();
     }
 
+
+    // ---------------------------------------------------- shield cosmetics
+
+    void injectShieldCosmetics(WebView v) {
+        if (!adblockOn() && !cookieBlockOn()) return;
+        String js = "(function(){"
+            + "var css='ins.adsbygoogle,[id^=\"google_ads\"],[class*=\"ad-banner\"],"
+            + "[class*=\"advert\"],[class*=\"sponsored\"],.taboola,.outbrain,[data-ad],"
+            + "[data-ad-slot],[id*=\"taboola\"],[class*=\"sticky-ad\"],[class*=\"ad-sticky\"],"
+            + "iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"],"
+            + "iframe[src*=\"amazon-adsystem\"]{display:none!important;height:0!important;"
+            + "min-height:0!important;visibility:hidden!important}';"
+            + (cookieBlockOn()
+                ? "css+='[class*=\"cookie-banner\"],[id*=\"cookie-banner\"],"
+                  + "[class*=\"consent-banner\"],[id*=\"consent\"],[class*=\"gdpr\"],"
+                  + "#onetrust-banner-sdk,.qc-cmp2-container{display:none!important}';"
+                : "")
+            + "function apply(){var s=document.getElementById('sora-css');"
+            + "if(!s){s=document.createElement('style');s.id='sora-css';"
+            + "(document.head||document.documentElement).appendChild(s)}s.textContent=css;"
+            // cookie accept click + anti-adblock overlay cleanup
+            + "document.querySelectorAll('button,a').forEach(function(b){"
+            + "var t=(b.innerText||'').trim().toLowerCase();"
+            + "if(t==='accept all'||t==='accept cookies'||t==='i agree'||t==='got it')"
+            + "try{b.click()}catch(e){}});"
+            + "document.querySelectorAll('div,section').forEach(function(d){"
+            + "var t=(d.innerText||'').toLowerCase();"
+            + "if(t.length<400&&(t.includes('disable your adblocker')"
+            + "||t.includes('disable ad blocker')||t.includes('turn off your adblock'))){"
+            + "d.style.display='none';"
+            + "document.documentElement.style.overflow='auto';"
+            + "document.body.style.overflow='auto';"
+            + "document.body.style.filter='none';}});}"
+            + "apply();"
+            + "if(!window.__soraObs){window.__soraObs=new MutationObserver(function(){"
+            + "clearTimeout(window.__soraT);window.__soraT=setTimeout(apply,350)});"
+            + "window.__soraObs.observe(document.documentElement,"
+            + "{childList:true,subtree:true})}"
+            + "})()";
+        v.evaluateJavascript(js, null);
+    }
+
+    void injectUserscripts(WebView v) {
+        StringBuilder js = new StringBuilder("(function(){");
+        if (prefs.getBoolean("usSpeed", false))
+            js.append("document.querySelectorAll('video').forEach(function(m){m.playbackRate=2});");
+        if (prefs.getBoolean("usSkip", true))
+            js.append("setInterval(function(){"
+                + "document.querySelectorAll('.ytp-skip-ad-button,.ytp-ad-skip-button,"
+                + "button[class*=\"skip\"]').forEach(function(b){try{b.click()}catch(e){}});"
+                + "document.querySelectorAll('tp-yt-paper-dialog,ytd-popup-container')"
+                + ".forEach(function(d){var t=(d.innerText||'').toLowerCase();"
+                + "if(t.includes('video paused')||t.includes('still watching'))"
+                + "d.style.display='none'});},1500);");
+        if (prefs.getBoolean("usReader", false))
+            // Clean overlay reader: removes clutter overlays only, no paywall bypass.
+            js.append("document.querySelectorAll('[class*=\"newsletter\"],"
+                + "[class*=\"subscribe-modal\"],[class*=\"popup-overlay\"]')"
+                + ".forEach(function(d){d.style.display='none'});"
+                + "document.body.style.overflow='auto';");
+        if (prefs.getBoolean("usScrollbar", true))
+            js.append("var s=document.createElement('style');"
+                + "s.textContent='::-webkit-scrollbar{width:4px;height:4px}"
+                + "::-webkit-scrollbar-thumb{background:rgba(255,255,255,.28);border-radius:99px}"
+                + "::-webkit-scrollbar-track{background:transparent}';"
+                + "document.documentElement.appendChild(s);");
+        js.append("})()");
+        v.evaluateJavascript(js.toString(), null);
+    }
+
+    void extractThemeColor(WebView v, Tab tab) {
+        v.evaluateJavascript(
+            "(function(){var m=document.querySelector('meta[name=\"theme-color\"]');"
+            + "if(m&&m.content)return m.content;"
+            + "return document.body?getComputedStyle(document.body).backgroundColor:''})()",
+            val -> {
+                String c = decodeJsString(val).trim();
+                if (!c.isEmpty() && !c.equals(tab.themeColor)) {
+                    tab.themeColor = c;
+                    if (tab == cur() && uiReady)
+                        evalUi("window.nativeThemeColor && nativeThemeColor("
+                            + JSONObject.quote(c) + ")");
+                }
+            });
+    }
+
+    void extractDomStreams(WebView v, Tab tab) {
+        v.evaluateJavascript(
+            "(function(){var out=[];"
+            + "document.querySelectorAll('video,source').forEach(function(e){"
+            + "var s=e.currentSrc||e.src;if(s)out.push(s)});"
+            + "var og=document.querySelector('meta[property=\"og:video\"],"
+            + "meta[property=\"og:video:url\"],meta[name=\"twitter:player:stream\"]');"
+            + "if(og&&og.content)out.push(og.content);"
+            + "return out.join('\\n')})()",
+            val -> {
+                String text = decodeJsString(val);
+                boolean changed = false;
+                for (String u : text.split("\n")) {
+                    u = u.trim();
+                    if ((u.startsWith("http")) && tab.streams.add(u)) changed = true;
+                }
+                if (changed && tab == cur()) syncSoon();
+            });
+    }
+
+    // ------------------------------------------- universal video downloader
+
+    boolean isDirectMedia(String url) {
+        String l = url.toLowerCase(Locale.US);
+        int q = l.indexOf('?');
+        String path = q >= 0 ? l.substring(0, q) : l;
+        return path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mkv")
+            || path.endsWith(".mp3") || path.endsWith(".m4a")
+            || path.endsWith(".m3u8") || path.endsWith(".mpd");
+    }
+
+    void startUniversalDownload(String url, String quality) {
+        if (isDirectMedia(url)) {
+            downloadEngine.start(url, DownloadEngine.fileNameOf(url), quality,
+                null, null, cur().url);
+            uiToast("Download started — progress in Origin Island / Tools");
+            sync();
+        } else {
+            uiToast("Finding video streams on that page…");
+            sniffPage(url, quality);
+        }
+    }
+
+    /** Stage 2: hidden headless WebView sniffer. */
+    void sniffPage(String url, String quality) {
+        if (snifferWeb != null) {
+            try { root.removeView(snifferWeb); snifferWeb.destroy(); } catch (Exception ignored) {}
+        }
+        Tab probe = new Tab(-99, false);
+        probe.url = url;
+        WebView w = new WebView(this);
+        snifferWeb = w;
+        snifferForTab = probe;
+        w.setVisibility(View.INVISIBLE);
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        if (desktopOn()) s.setUserAgentString(DESKTOP_UA);
+        w.setWebViewClient(new SoraClient(probe) {
+            @Override public void onPageFinished(WebView v, String u) {
+                super.onPageFinished(v, u);
+                handler.postDelayed(() -> finishSniff(probe, url, quality), 3500);
+            }
+        });
+        root.addView(w, new FrameLayout.LayoutParams(1, 1));
+        w.loadUrl(url);
+        handler.postDelayed(() -> {
+            if (snifferWeb == w) finishSniff(probe, url, quality);
+        }, 15000);
+    }
+
+    void finishSniff(Tab probe, String pageUrl, String quality) {
+        if (snifferWeb == null) return;
+        WebView w = snifferWeb;
+        extractDomStreams(w, probe);
+        handler.postDelayed(() -> {
+            if (snifferWeb != w) return;
+            snifferWeb = null;
+            try { root.removeView(w); w.destroy(); } catch (Exception ignored) {}
+            java.util.List<String> streams = new ArrayList<>();
+            for (String u : probe.streams)
+                if (!u.startsWith("blob:")) streams.add(u);
+            if (streams.isEmpty()) {
+                uiToast("No downloadable video found on that page — "
+                    + "it may be DRM-protected or need login");
+            } else if (streams.size() == 1 && quality != null && !quality.isEmpty()) {
+                downloadEngine.start(streams.get(0),
+                    DownloadEngine.fileNameOf(streams.get(0)), quality,
+                    null, null, pageUrl);
+                uiToast("Download started");
+                sync();
+            } else {
+                showQualityPicker(streams, probe);
+            }
+        }, 600);
+    }
+
+    void showQualityPicker(java.util.List<String> streams, Tab tab) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (String u : streams) {
+                JSONObject o = new JSONObject();
+                o.put("url", u);
+                o.put("title", DownloadEngine.fileNameOf(u));
+                String l = u.toLowerCase(Locale.US);
+                o.put("kind", l.contains(".m3u8") ? "HLS stream"
+                    : l.contains(".mpd") ? "DASH stream"
+                    : l.contains(".mp3") || l.contains(".m4a") ? "Audio" : "Video");
+                arr.put(o);
+            }
+            if (uiReady) evalUi("window.nativeQuality && nativeQuality(" + arr + ")");
+            else downloadEngine.start(streams.get(0),
+                DownloadEngine.fileNameOf(streams.get(0)), "", null, null, tab.url);
+        } catch (Exception ignored) {}
+    }
+
+    // ---------------------------------------------- default browser / DoH
+
+    void requestDefaultBrowser() {
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                RoleManager rm = (RoleManager) getSystemService(Context.ROLE_SERVICE);
+                if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_BROWSER)) {
+                    if (rm.isRoleHeld(RoleManager.ROLE_BROWSER)) {
+                        uiToast("Sora is already your default browser");
+                        return;
+                    }
+                    startActivity(rm.createRequestRoleIntent(RoleManager.ROLE_BROWSER));
+                    return;
+                }
+            }
+            startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
+            } catch (Exception ignored) {
+                uiToast("Open phone Settings → Apps → Default apps → Browser");
+            }
+        }
+    }
+
+    void openPrivateDnsSettings() {
+        String doh = prefs.getString("doh", "off");
+        String host = "adguard".equals(doh) ? "dns.adguard-dns.com"
+            : "cloudflare".equals(doh) ? "one.one.one.one" : "";
+        uiToast(host.isEmpty()
+            ? "WebView uses the phone DNS — pick AdGuard/Cloudflare first"
+            : "Set Private DNS hostname to " + host
+                + " (WebView cannot do per-app DoH by itself)");
+        try {
+            Intent in = new Intent("android.settings.PRIVATE_DNS_SETTINGS");
+            startActivity(in);
+        } catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS)); }
+            catch (Exception ignored) {}
+        }
+    }
+
+    void toggleWhitelist() {
+        String host = hostOf(cur().url);
+        if (host.isEmpty()) { uiToast("Open a site first"); return; }
+        HashSet<String> wl = whitelist();
+        boolean added = wl.add(host);
+        if (!added) wl.remove(host);
+        prefs.edit().putString("whitelist", String.join(",", wl)).apply();
+        uiToast(added ? "Shield off for " + host : "Shield on for " + host);
+        if (cur().web != null) cur().web.reload();
+        sync();
+    }
+
+    // ------------------------------------------------------------ split screen
+
+    void toggleSplit(long id) {
+        if (splitTabId > 0) { closeSplit(); return; }
+        Tab other = id > 0 ? tabById(id) : null;
+        if (other == null || other == cur()) {
+            for (Tab t : tabs) if (t != cur() && !t.home) { other = t; break; }
+        }
+        if (other == null) {
+            other = createTab(cur().incognito);
+            uiToast("Split screen: second tab opened below");
+        }
+        if (other.hibernated || other.web == null) wakeTab(other);
+        splitTabId = other.id;
+        splitRatio = 0.5f;
+        navTab = 0; screen = "webpage";
+        if (cur().home) loadIn(cur(), "https://www.google.com");
+        refreshTabVisibility();
+        layoutSplit();
+        sync();
+    }
+
+    void closeSplit() {
+        splitTabId = -1;
+        if (splitDivider != null) splitDivider.setVisibility(View.GONE);
+        layoutSplit();
+        refreshTabVisibility();
+        sync();
+    }
+
+    void splitSwap() {
+        Tab other = tabById(splitTabId);
+        if (other == null) return;
+        long oldActive = cur().id;
+        active = tabs.indexOf(other);
+        splitTabId = oldActive;
+        refreshTabVisibility();
+        layoutSplit();
+        sync();
+    }
+
+    void layoutSplit() {
+        if (pageBox == null || tabs.isEmpty()) return;
+        int h = pageBox.getHeight();
+        if (h <= 0) h = root.getHeight() - statusInset - navInset - dp(128);
+        Tab top = cur();
+        Tab bottom = tabById(splitTabId);
+        if (bottom == null || bottom.web == null) {
+            if (top.web != null)
+                top.web.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+            return;
+        }
+        int topH = (int) (h * splitRatio);
+        if (top.web != null)
+            top.web.setLayoutParams(new FrameLayout.LayoutParams(-1, topH));
+        FrameLayout.LayoutParams blp =
+            new FrameLayout.LayoutParams(-1, h - topH - dp(34));
+        blp.topMargin = topH + dp(34);
+        bottom.web.setLayoutParams(blp);
+        bottom.web.setVisibility(View.VISIBLE);
+        ensureDivider(topH);
+    }
+
+    void ensureDivider(int topH) {
+        if (splitDivider == null) {
+            splitDivider = new FrameLayout(this);
+            splitDivider.setBackgroundColor(Color.parseColor("#1C1C1E"));
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER);
+            TextView grip = new TextView(this);
+            grip.setText("—  Split  —");
+            grip.setTextColor(Color.parseColor("#F5F4F0"));
+            grip.setTextSize(11);
+            row.addView(grip);
+            TextView swap = new TextView(this);
+            swap.setText("  ⇅ Swap  ");
+            swap.setTextColor(Color.parseColor("#FFD84D"));
+            swap.setTextSize(12);
+            swap.setOnClickListener(v -> splitSwap());
+            row.addView(swap);
+            TextView close = new TextView(this);
+            close.setText("  ✕ Close  ");
+            close.setTextColor(Color.parseColor("#FCA5A5"));
+            close.setTextSize(12);
+            close.setOnClickListener(v -> closeSplit());
+            row.addView(close);
+            splitDivider.addView(row, new FrameLayout.LayoutParams(-1, -1));
+            splitDivider.setOnTouchListener((v, ev) -> {
+                if (ev.getAction() == MotionEvent.ACTION_MOVE) {
+                    float y = ev.getRawY() - pageBox.getTop() - statusInset;
+                    int h = pageBox.getHeight();
+                    if (h > 0) {
+                        splitRatio = Math.max(0.2f, Math.min(0.8f, y / h));
+                        layoutSplit();
+                    }
+                }
+                return true;
+            });
+            pageBox.addView(splitDivider);
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, dp(34));
+        lp.topMargin = topH;
+        splitDivider.setLayoutParams(lp);
+        splitDivider.setVisibility(View.VISIBLE);
+        splitDivider.bringToFront();
+    }
+
+    // ------------------------------------------------------------------- burn
+
+    void burnAll() {
+        haptic();
+        if (uiReady) evalUi("window.nativeBurn && nativeBurn()");
+        closeSplit();
+        for (Tab t : new ArrayList<>(tabs)) destroyTabWeb(t);
+        tabs.clear();
+        prefs.edit().remove("history").apply();
+        CookieManager cm = CookieManager.getInstance();
+        cm.removeAllCookies(null);
+        cm.flush();
+        WebStorage.getInstance().deleteAllData();
+        Tab fresh = createTab(false);
+        active = tabs.indexOf(fresh);
+        navTab = 0; screen = "home";
+        refreshTabVisibility();
+        uiToast("Burned — all tabs, cache, cookies and history cleared");
+        sync();
+    }
+
+    // -------------------------------------------------------------------- PDF
+
+    void savePdf() {
+        Tab t = cur();
+        if (t.home || t.web == null) { uiToast("Open a page first"); return; }
+        uiToast("Saving page as PDF…");
+        final WebView web = t.web;
+        final String title = t.title;
+        // Render the WebView into a multi-page PDF off the UI thread snapshot.
+        int width = Math.max(320, web.getWidth());
+        int contentH = Math.max(web.getHeight(),
+            (int) (web.getContentHeight() * getResources().getDisplayMetrics().density));
+        android.graphics.pdf.PdfDocument doc = new android.graphics.pdf.PdfDocument();
+        int pageH = (int) (width * 1.414f); // A4 ratio
+        int pages = Math.max(1, Math.min(30, (contentH + pageH - 1) / pageH));
+        for (int i = 0; i < pages; i++) {
+            android.graphics.pdf.PdfDocument.PageInfo info =
+                new android.graphics.pdf.PdfDocument.PageInfo.Builder(width, pageH, i).create();
+            android.graphics.pdf.PdfDocument.Page page = doc.startPage(info);
+            android.graphics.Canvas canvas = page.getCanvas();
+            canvas.drawColor(Color.WHITE);
+            canvas.translate(0, -i * pageH);
+            web.draw(canvas);
+            doc.finishPage(page);
+        }
+        bgPool.execute(() -> {
+            try {
+                File tmp = new File(getCacheDir(), "sora-page.pdf");
+                try (FileOutputStream out = new FileOutputStream(tmp)) {
+                    doc.writeTo(out);
+                }
+                doc.close();
+                publishPdf(tmp, title);
+            } catch (Exception e) {
+                try { doc.close(); } catch (Exception ignored) {}
+                runOnUiThread(() -> uiToast("PDF failed: " + e.getMessage()));
+            }
+        });
+    }
+
+    void publishPdf(File tmp, String title) {
+        try {
+            String name = DownloadEngine.sanitize(
+                (title == null || title.isEmpty() ? "Sora page" : title)) + ".pdf";
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                v.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
+                v.put(MediaStore.Downloads.RELATIVE_PATH,
+                    Environment.DIRECTORY_DOWNLOADS + "/Sora/PDFs");
+                v.put(MediaStore.Downloads.IS_PENDING, 1);
+                Uri uri = getContentResolver().insert(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                try (java.io.FileInputStream in = new java.io.FileInputStream(tmp);
+                     OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                v.clear();
+                v.put(MediaStore.Downloads.IS_PENDING, 0);
+                getContentResolver().update(uri, v, null, null);
+            } else {
+                File dir = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS), "Sora/PDFs");
+                dir.mkdirs();
+                DownloadEngine.copyFile(tmp, new File(dir, name));
+            }
+            runOnUiThread(() -> uiToast("PDF saved to Downloads/Sora/PDFs"));
+        } catch (Exception e) {
+            runOnUiThread(() -> uiToast("PDF save failed: " + e.getMessage()));
+        }
+    }
+
+    // ------------------------------------------------------- fullscreen gestures
+
+    /** MX-style gesture layer over fullscreen web video. */
+    class GestureView extends FrameLayout {
+        float downX, downY, startBright, startVol;
+        long downTime, lastTapTime;
+        float lastTapX;
+        boolean gesturing = false, longPressed = false;
+        final Handler gh = new Handler(Looper.getMainLooper());
+        final Runnable longPressRun = () -> {
+            longPressed = true;
+            videoJs("m.playbackRate=2");
+            showGestureLabel("2× speed");
+        };
+        TextView label;
+
+        GestureView() {
+            super(MainActivity.this);
+            label = new TextView(MainActivity.this);
+            label.setTextColor(Color.WHITE);
+            label.setTextSize(15);
+            label.setPadding(dp(16), dp(8), dp(16), dp(8));
+            label.setBackgroundColor(Color.argb(140, 0, 0, 0));
+            label.setVisibility(View.GONE);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2);
+            lp.gravity = android.view.Gravity.CENTER;
+            addView(label, lp);
+        }
+
+        void showGestureLabel(String text) {
+            label.setText(text);
+            label.setVisibility(View.VISIBLE);
+            gh.removeCallbacksAndMessages(null);
+            gh.postDelayed(() -> label.setVisibility(View.GONE), 700);
+        }
+
+        void videoJs(String body) {
+            if (!tabs.isEmpty() && cur().web != null)
+                cur().web.evaluateJavascript(
+                    "document.querySelectorAll('video').forEach(function(m){" + body + "})",
+                    null);
+        }
+
+        @Override public boolean dispatchTouchEvent(MotionEvent ev) {
+            int action = ev.getActionMasked();
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            switch (action) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getX(); downY = ev.getY();
+                    downTime = System.currentTimeMillis();
+                    gesturing = false; longPressed = false;
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    startBright = lp.screenBrightness < 0 ? 0.5f : lp.screenBrightness;
+                    startVol = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                    gh.postDelayed(longPressRun, 450);
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dx = ev.getX() - downX;
+                    float dy = ev.getY() - downY;
+                    if (Math.abs(dy) > dp(24) && Math.abs(dy) > Math.abs(dx)) {
+                        gesturing = true;
+                        gh.removeCallbacks(longPressRun);
+                        float frac = -dy / Math.max(1, getHeight());
+                        if (downX < getWidth() / 2f) {
+                            float b = Math.max(0.02f, Math.min(1f, startBright + frac));
+                            WindowManager.LayoutParams wlp = getWindow().getAttributes();
+                            wlp.screenBrightness = b;
+                            getWindow().setAttributes(wlp);
+                            showGestureLabel("Brightness " + Math.round(b * 100) + "%");
+                        } else {
+                            int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                            int vol = Math.round(Math.max(0,
+                                Math.min(max, startVol + frac * max)));
+                            am.setStreamVolume(AudioManager.STREAM_MUSIC, vol, 0);
+                            showGestureLabel("Volume " + Math.round(vol * 100f / max) + "%");
+                        }
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    gh.removeCallbacks(longPressRun);
+                    if (longPressed) {
+                        videoJs("m.playbackRate=1");
+                        longPressed = false;
+                        return true;
+                    }
+                    long now = System.currentTimeMillis();
+                    if (!gesturing && now - downTime < 300) {
+                        if (now - lastTapTime < 350
+                                && Math.abs(ev.getX() - lastTapX) < dp(80)) {
+                            boolean right = ev.getX() > getWidth() / 2f;
+                            videoJs("m.currentTime+=" + (right ? "10" : "-10"));
+                            showGestureLabel(right ? "+10s" : "-10s");
+                            lastTapTime = 0;
+                        } else {
+                            lastTapTime = now;
+                            lastTapX = ev.getX();
+                            // Single tap: forward to video controls after delay.
+                            final MotionEvent copy = MotionEvent.obtain(ev);
+                            gh.postDelayed(() -> {
+                                if (lastTapTime != 0 && customView != null)
+                                    customView.dispatchTouchEvent(copy);
+                                copy.recycle();
+                            }, 360);
+                        }
+                    }
+                    return true;
+                }
+                default:
+                    return true;
+            }
+        }
+    }
+
     // -------------------------------------------------------------- lifecycle
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -1993,6 +2728,7 @@ public class MainActivity extends Activity {
         super.onResume();
         for (Tab t : tabs) if (t.web != null) t.web.onResume();
         if (uiWeb != null) uiWeb.onResume();
+        handler.postDelayed(this::checkClipboard, 600);
     }
 
     @Override protected void onDestroy() {
