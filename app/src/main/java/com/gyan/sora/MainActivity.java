@@ -70,7 +70,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
-    static final int GREEN = 0xFF2EE66B, INK = 0xFFF4F7FA, MUTED = 0xFFB8C2CC;
+    static final int GREEN = 0xFF34D399, INK = 0xFFF5F4F0, MUTED = 0xFFA1A1A6, CORAL = 0xFFD97757;
     static final String DESKTOP_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
     static final HashSet<String> AD_HOSTS = new HashSet<>(Arrays.asList(
         "doubleclick.net","googlesyndication.com","googleadservices.com","adservice.google.com","ads.google.com",
@@ -119,6 +119,14 @@ public class MainActivity extends Activity {
     ImageView wallpaper;
     View dimView;
     LinearLayout homeLayout, topBar, bottomNav, shortcutsRow;
+    FrameLayout innerShell;
+    LinearLayout composerWrap, composerCard, chipsRow, webToolbar, drawer, plusPop;
+    ScrollView bookmarksPanel, toolsPanel, settingsPanel, historyOverlay;
+    LinearLayout bookmarksCol, toolsCol, settingsCol, drawerHistory, historyList;
+    TextView engineLabel, greetingView, shieldPill, centerTitle, incognitoBtn, dockPill;
+    TextView[] dockBtns = new TextView[4];
+    int navTab = 0; boolean settingsOpen = false;
+    int accent() { return prefs == null ? CORAL : prefs.getInt("accent", CORAL); }
     EditText homeInput, urlInput;
     TextView shieldHome, shieldTop, statusPill, tabCountBtn, homeModeLabel;
     ProgressBar progress;
@@ -229,103 +237,318 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    void buildUi() {
-        root = new FrameLayout(this); root.setBackgroundColor(0xFF0A0A0F);
-        wallpaper = new ImageView(this); wallpaper.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        root.addView(wallpaper, new FrameLayout.LayoutParams(-1, -1));
-        dimView = new View(this); dimView.setBackgroundColor(Color.BLACK);
-        root.addView(dimView, new FrameLayout.LayoutParams(-1, -1));
-        webBox = new FrameLayout(this); webBox.setBackgroundColor(0xFF0A0A0F);
-        root.addView(webBox, new FrameLayout.LayoutParams(-1, -1));
+    TextView glassPill(String text, int sp, int color, boolean bold) {
+        TextView t = tv(text, sp, color, bold); t.setGravity(Gravity.CENTER);
+        t.setBackground(glass(999, 0x9E222226, 0x26FFFFFF));
+        t.setPadding(dp(12), dp(7), dp(12), dp(7));
+        return t;
+    }
+    TextView circleBtn(String text, int sp) {
+        TextView t = tv(text, sp, INK, false); t.setGravity(Gravity.CENTER);
+        t.setBackground(glass(999, 0x9E222226, 0x26FFFFFF));
+        return t;
+    }
+    String greeting() {
+        int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        String g = h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+        return g + ", Gyan";
+    }
+    LinearLayout glassCard() {
+        LinearLayout c = new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(glass(24, 0x8F1A1A1E, 0x26FFFFFF));
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        return c;
+    }
 
-        // Home
+    void buildUi() {
+        root = new FrameLayout(this); root.setBackgroundColor(Color.BLACK);
+
+        // Inner rounded shell (28dp top corners) holding wallpaper + web + panels
+        innerShell = new FrameLayout(this);
+        GradientDrawable shellBg = new GradientDrawable();
+        shellBg.setColor(0xFF121214);
+        shellBg.setCornerRadii(new float[]{dp(28),dp(28),dp(28),dp(28),0,0,0,0});
+        shellBg.setStroke(dp(1), 0x1AFFFFFF);
+        innerShell.setBackground(shellBg);
+        innerShell.setClipToOutline(true);
+        FrameLayout.LayoutParams ip = new FrameLayout.LayoutParams(-1, -1);
+        ip.setMargins(0, dp(62), 0, dp(64));
+        root.addView(innerShell, ip);
+
+        wallpaper = new ImageView(this); wallpaper.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        innerShell.addView(wallpaper, new FrameLayout.LayoutParams(-1, -1));
+        dimView = new View(this); dimView.setBackgroundColor(Color.BLACK);
+        innerShell.addView(dimView, new FrameLayout.LayoutParams(-1, -1));
+        webBox = new FrameLayout(this); webBox.setBackgroundColor(0xFF121214);
+        innerShell.addView(webBox, new FrameLayout.LayoutParams(-1, -1));
+
+        // Home: coral starburst, serif greeting, shield pill, speed dial
         homeLayout = new LinearLayout(this);
         homeLayout.setOrientation(LinearLayout.VERTICAL);
         homeLayout.setGravity(Gravity.CENTER_HORIZONTAL);
-        homeLayout.setPadding(dp(22), dp(64), dp(22), dp(110));
-        TextView logo = tv("Sora", 52, INK, true); logo.setGravity(Gravity.CENTER);
-        logo.setLetterSpacing(0.04f);
-        homeLayout.addView(logo);
-        TextView sub = tv("Fast • Private • Ad-free", 14, MUTED, false); sub.setGravity(Gravity.CENTER);
-        sub.setPadding(0, dp(2), 0, dp(26));
-        homeLayout.addView(sub);
-        homeModeLabel = tv("", 14, GREEN, true); homeModeLabel.setGravity(Gravity.CENTER);
+        homeLayout.setPadding(dp(22), dp(40), dp(22), dp(150));
+        View topSpace = new View(this);
+        homeLayout.addView(topSpace, new LinearLayout.LayoutParams(-1, 0, 1f));
+        TextView star = tv("✳", 40, CORAL, false); star.setGravity(Gravity.CENTER);
+        star.setTag("star");
+        homeLayout.addView(star);
+        greetingView = tv(greeting(), 34, INK, false);
+        greetingView.setTypeface(Typeface.SERIF); greetingView.setGravity(Gravity.CENTER);
+        greetingView.setPadding(0, dp(6), 0, dp(14));
+        homeLayout.addView(greetingView);
+        homeModeLabel = tv("Incognito", 22, INK, true); homeModeLabel.setGravity(Gravity.CENTER);
         homeLayout.addView(homeModeLabel);
-        homeInput = searchField("Search or type URL");
-        shieldHome = new TextView(this);
-        LinearLayout hp = searchPill(homeInput, shieldHome);
-// search pill added lower (one-handed lower third)
-        LinearLayout modes = new LinearLayout(this);
-        modes.setOrientation(LinearLayout.HORIZONTAL); modes.setGravity(Gravity.CENTER);
-        modes.setPadding(0, dp(18), 0, dp(22));
-        TextView ai = pillBtn("✦  AI Mode", 0xCC12351F, GREEN);
-        ai.setOnClickListener(v -> aiMode());
-        TextView inc = pillBtn("◐  Incognito", 0xB31A222C, INK);
-        inc.setOnClickListener(v -> gate(() -> { newTab(true); toast("Incognito tab — no history saved"); }));
-        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        mp.setMargins(dp(6), 0, dp(6), 0);
-        modes.addView(ai, mp); modes.addView(inc, mp);
-// modes added lower
+        shieldPill = glassPill("●  Sora Shield · Active", 12, INK, false);
+        shieldPill.setOnClickListener(v -> switchNav(2));
+        homeLayout.addView(shieldPill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        statusPill = tv("", 12, MUTED, false); statusPill.setGravity(Gravity.CENTER);
+        statusPill.setPadding(0, dp(10), 0, 0);
+        statusPill.setOnClickListener(v -> shieldDialog());
+        homeLayout.addView(statusPill);
         HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(false);
         shortcutsRow = new LinearLayout(this); shortcutsRow.setOrientation(LinearLayout.HORIZONTAL);
-        shortcutsRow.setBackground(glass(28, 0x99141B24, 0x33FFFFFF));
-        shortcutsRow.setPadding(dp(10), dp(10), dp(10), dp(10));
+        shortcutsRow.setPadding(dp(6), dp(16), dp(6), dp(6));
         hs.addView(shortcutsRow);
-homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
-        View spacer = new View(this);
-        homeLayout.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1f));
-        // One-handed lower third: AI/Incognito then search pill near thumb
-        homeLayout.addView(modes, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
-        homeLayout.addView(hp, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
-        statusPill = tv("", 13, GREEN, true); statusPill.setGravity(Gravity.CENTER);
-        statusPill.setBackground(glass(24, 0xCC0E2417, 0x552EE66B));
-        statusPill.setPadding(dp(16), dp(9), dp(16), dp(9));
-        statusPill.setOnClickListener(v -> shieldDialog());
-        homeLayout.addView(statusPill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(homeLayout, new FrameLayout.LayoutParams(-1, -1));
+        homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        View botSpace = new View(this);
+        homeLayout.addView(botSpace, new LinearLayout.LayoutParams(-1, 0, 1.2f));
+        innerShell.addView(homeLayout, new FrameLayout.LayoutParams(-1, -1));
 
-        // Top address bar (browsing)
-        topBar = new LinearLayout(this); topBar.setOrientation(LinearLayout.VERTICAL);
-        topBar.setPadding(dp(12), dp(36), dp(12), dp(6));
-        topBar.setBackgroundColor(0xF20A0A0F);
-        urlInput = searchField("Search or type URL");
-        shieldTop = new TextView(this);
-        topBar.addView(searchPill(urlInput, shieldTop),
-            new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
-        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        // Webpage action toolbar pills
+        webToolbar = new LinearLayout(this); webToolbar.setOrientation(LinearLayout.HORIZONTAL);
+        webToolbar.setGravity(Gravity.CENTER_VERTICAL); webToolbar.setPadding(dp(12), dp(10), dp(12), dp(6));
+        TextView wtHome = glassPill("← Home", 12, INK, false);
+        wtHome.setOnClickListener(v -> goHome());
+        webToolbar.addView(wtHome);
+        TextView wtSpark = glassPill("✦ Spark", 12, CORAL, true);
+        wtSpark.setOnClickListener(v -> aiMode());
+        LinearLayout.LayoutParams wtp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wtp.setMargins(dp(6), 0, 0, 0); webToolbar.addView(wtSpark, wtp);
+        View wtSpace = new View(this);
+        webToolbar.addView(wtSpace, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView wtAa = glassPill("Aa", 12, INK, false);
+        wtAa.setOnClickListener(v -> readerMode());
+        webToolbar.addView(wtAa);
+        TextView wtFind = glassPill("Find", 12, INK, false);
+        wtFind.setOnClickListener(v -> findInPage());
+        LinearLayout.LayoutParams wtp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wtp2.setMargins(dp(6), 0, dp(6), 0); webToolbar.addView(wtFind, wtp2);
+        TextView wtStar = circleBtn("☆", 15);
+        wtStar.setOnClickListener(v -> toggleBookmark());
+        webToolbar.addView(wtStar, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        webToolbar.setVisibility(View.GONE);
+        FrameLayout.LayoutParams wtlp = new FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wtlp.gravity = Gravity.TOP;
+        innerShell.addView(webToolbar, wtlp);
+
+        // Panels: Bookmarks / Tools / Settings
+        bookmarksPanel = panelScroll(); bookmarksCol = panelCol(bookmarksPanel);
+        toolsPanel = panelScroll(); toolsCol = panelCol(toolsPanel);
+        settingsPanel = panelScroll(); settingsCol = panelCol(settingsPanel);
+        innerShell.addView(bookmarksPanel, new FrameLayout.LayoutParams(-1, -1));
+        innerShell.addView(toolsPanel, new FrameLayout.LayoutParams(-1, -1));
+        innerShell.addView(settingsPanel, new FrameLayout.LayoutParams(-1, -1));
+
+        tabGridScroll = new ScrollView(this);
+        tabGridScroll.setBackgroundColor(0xF2121214); tabGridScroll.setVisibility(View.GONE);
+        innerShell.addView(tabGridScroll, new FrameLayout.LayoutParams(-1, -1));
+
+        // Top bar: pure black, 2-line menu, center slot, paired search + incognito
+        topBar = new LinearLayout(this); topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(16), dp(28), dp(16), dp(8));
+        topBar.setBackgroundColor(Color.BLACK);
+        TextView menuBtn = tv("☰", 17, INK, false); menuBtn.setGravity(Gravity.CENTER);
+        menuBtn.setBackground(glass(999, 0x9E222226, 0x26FFFFFF));
+        menuBtn.setOnClickListener(v -> openDrawer());
+        topBar.addView(menuBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        centerTitle = tv("", 14, MUTED, false); centerTitle.setGravity(Gravity.CENTER);
+        centerTitle.setMaxLines(1);
+        topBar.addView(centerTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout pair = new LinearLayout(this); pair.setOrientation(LinearLayout.HORIZONTAL);
+        pair.setBackground(glass(999, 0x9E222226, 0x26FFFFFF));
+        pair.setPadding(dp(3), dp(3), dp(3), dp(3));
+        TextView histBtn = tv("⌕", 19, INK, false); histBtn.setGravity(Gravity.CENTER);
+        histBtn.setOnClickListener(v -> openHistoryOverlay());
+        pair.addView(histBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        incognitoBtn = tv("◐", 17, INK, false); incognitoBtn.setGravity(Gravity.CENTER);
+        incognitoBtn.setOnClickListener(v -> toggleIncognito());
+        pair.addView(incognitoBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        topBar.addView(pair);
+        FrameLayout.LayoutParams tp = new FrameLayout.LayoutParams(-1, dp(62));
         tp.gravity = Gravity.TOP;
         root.addView(topBar, tp);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100); progress.setVisibility(View.GONE);
-        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-1, dp(3)); pp.gravity = Gravity.TOP;
+        FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(-1, dp(3));
+        pp.gravity = Gravity.TOP; pp.setMargins(0, dp(62), 0, 0);
         root.addView(progress, pp);
 
-        // Floating bottom nav
-        bottomNav = new LinearLayout(this);
-        bottomNav.setOrientation(LinearLayout.HORIZONTAL); bottomNav.setGravity(Gravity.CENTER_VERTICAL);
-        bottomNav.setBackground(glass(34, 0xE6121822, 0x40FFFFFF));
-        bottomNav.setPadding(dp(10), dp(8), dp(10), dp(8));
-        bottomNav.setElevation(dp(12));
-        String[] icons = {"‹", "›", "⌂", "", "⋮"};
-        for (int i = 0; i < icons.length; i++) {
-            TextView btn = tv(icons[i], 24, INK, true); btn.setGravity(Gravity.CENTER);
-            btn.setPadding(dp(6), dp(6), dp(6), dp(6));
-            final int idx = i;
-            if (i == 3) {
-                tabCountBtn = btn; btn.setTextSize(16);
-                btn.setBackground(glass(10, 0x00000000, 0x88FFFFFF));
-            }
-            btn.setOnClickListener(v -> navAction(idx));
-            bottomNav.addView(btn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // Floating liquid-glass composer card
+        composerWrap = new LinearLayout(this); composerWrap.setOrientation(LinearLayout.VERTICAL);
+        chipsRow = new LinearLayout(this); chipsRow.setOrientation(LinearLayout.HORIZONTAL);
+        chipsRow.setPadding(dp(4), 0, dp(4), dp(8));
+        String[][] chips = {{"https://", null}, {".com", null}, {"youtube.com", "https://youtube.com"},
+            {"github.com", "https://github.com"}, {"google.com", "https://google.com"}};
+        for (String[] c : chips) {
+            TextView chip = glassPill(c[0], 12, INK, false);
+            chip.setOnClickListener(v -> {
+                if (c[1] == null) { urlInput.append(c[0]); urlInput.requestFocus(); }
+                else loadIn(cur(), c[1]);
+            });
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cp.setMargins(0, 0, dp(6), 0);
+            chipsRow.addView(chip, cp);
         }
-        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bp.gravity = Gravity.BOTTOM; bp.setMargins(dp(18), 0, dp(18), dp(18));
-        root.addView(bottomNav, bp);
+        chipsRow.setVisibility(View.GONE);
+        composerWrap.addView(chipsRow);
+        composerCard = new LinearLayout(this); composerCard.setOrientation(LinearLayout.VERTICAL);
+        composerCard.setBackground(glass(26, 0xE61A1A1E, 0x26FFFFFF));
+        composerCard.setPadding(dp(14), dp(10), dp(14), dp(10));
+        composerCard.setElevation(dp(14));
+        urlInput = searchField("Search or enter URL");
+        homeInput = urlInput;
+        shieldTop = new TextView(this); shieldHome = shieldTop;
+        composerCard.addView(urlInput, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout crow = new LinearLayout(this); crow.setOrientation(LinearLayout.HORIZONTAL);
+        crow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView plus = circleBtn("+", 18);
+        plus.setOnClickListener(v -> { hideKb(); togglePlus(); });
+        crow.addView(plus, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        engineLabel = glassPill("Google · Shield  ●", 12, INK, false);
+        engineLabel.setOnClickListener(v -> engineSheet());
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ep.setMargins(dp(6), 0, 0, 0);
+        crow.addView(engineLabel, ep);
+        View cspace = new View(this);
+        crow.addView(cspace, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView mic = circleBtn("🎤", 15);
+        mic.setOnClickListener(v -> voiceSearch());
+        crow.addView(mic, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView go = tv("𝄜", 16, 0xFF0A0A0C, true); go.setGravity(Gravity.CENTER);
+        go.setBackground(glass(999, 0xFFF5F4F0, 0));
+        go.setOnClickListener(v -> submitComposer());
+        go.setOnLongClickListener(v -> { urlInput.setText(""); return true; });
+        LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        gp.setMargins(dp(6), 0, 0, 0);
+        crow.addView(go, gp);
+        composerCard.addView(crow);
+        composerWrap.addView(composerCard);
+        attachSwipe(composerCard);
+        urlInput.setOnEditorActionListener((v, id, ev) -> { submitComposer(); return true; });
+        urlInput.setOnFocusChangeListener((v, f) -> chipsRow.setVisibility(f ? View.VISIBLE : View.GONE));
+        FrameLayout.LayoutParams cwp = new FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cwp.gravity = Gravity.BOTTOM; cwp.setMargins(dp(12), 0, dp(12), dp(74));
+        root.addView(composerWrap, cwp);
 
-        tabGridScroll = new ScrollView(this);
-        tabGridScroll.setBackgroundColor(0xFA0A0A0F); tabGridScroll.setVisibility(View.GONE);
-        root.addView(tabGridScroll, new FrameLayout.LayoutParams(-1, -1));
+        // Plus popover
+        plusPop = new LinearLayout(this); plusPop.setOrientation(LinearLayout.VERTICAL);
+        plusPop.setBackground(glass(26, 0xF21A1A1E, 0x2EFFFFFF));
+        plusPop.setPadding(dp(8), dp(8), dp(8), dp(8));
+        plusPop.setElevation(dp(20));
+        String[][] plusItems = {{"◎  QR & Lens"}, {"▣  BG Video"}, {"⬇  Downloads"},
+            {"▦  Speed Dial"}, {"⛨  Shield & Tools"}, {"•••  More"}};
+        for (int i = 0; i < plusItems.length; i++) {
+            final int idx = i;
+            TextView item = tv(plusItems[i][0], 14, INK, false);
+            item.setPadding(dp(14), dp(11), dp(14), dp(11));
+            item.setOnClickListener(v -> { plusPop.setVisibility(View.GONE); plusAction(idx); });
+            plusPop.addView(item);
+            if (i == 3) {
+                View div = new View(this); div.setBackgroundColor(0x22FFFFFF);
+                plusPop.addView(div, new LinearLayout.LayoutParams(-1, dp(1)));
+            }
+        }
+        plusPop.setVisibility(View.GONE);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(dp(228), ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.gravity = Gravity.BOTTOM | Gravity.LEFT; plp.setMargins(dp(14), 0, 0, dp(176));
+        root.addView(plusPop, plp);
+
+        // Bottom dock: black, sliding pill, 4 tabs, gesture bar
+        bottomNav = new LinearLayout(this); bottomNav.setOrientation(LinearLayout.VERTICAL);
+        bottomNav.setBackgroundColor(Color.BLACK);
+        bottomNav.setPadding(dp(18), dp(6), dp(18), dp(4));
+        FrameLayout dockTrack = new FrameLayout(this);
+        dockPill = new TextView(this);
+        dockPill.setBackground(glass(999, 0xFF2B2B2D, 0x22FFFFFF));
+        FrameLayout.LayoutParams pillLp = new FrameLayout.LayoutParams(dp(72), dp(42));
+        pillLp.gravity = Gravity.LEFT | Gravity.CENTER_VERTICAL;
+        dockTrack.addView(dockPill, pillLp);
+        LinearLayout dockRow = new LinearLayout(this); dockRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] dockIcons = {"◎", "▤", "⌘", "▦"};
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            TextView btn = tv(dockIcons[i], 20, i == 0 ? INK : 0x8CFFFFFF, false);
+            btn.setGravity(Gravity.CENTER);
+            btn.setOnClickListener(v -> switchNav(idx));
+            dockBtns[i] = btn;
+            dockRow.addView(btn, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        }
+        tabCountBtn = tv("1", 9, INK, true); tabCountBtn.setGravity(Gravity.CENTER);
+        tabCountBtn.setBackground(glass(999, 0xFF2B2B2D, 0x44FFFFFF));
+        tabCountBtn.setPadding(dp(5), dp(1), dp(5), dp(1));
+        FrameLayout.LayoutParams tcp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tcp.gravity = Gravity.RIGHT | Gravity.TOP; tcp.setMargins(0, dp(4), dp(26), 0);
+        dockTrack.addView(dockRow, new FrameLayout.LayoutParams(-1, dp(46)));
+        dockTrack.addView(tabCountBtn, tcp);
+        bottomNav.addView(dockTrack);
+        View gesture = new View(this);
+        gesture.setBackground(glass(999, 0x4DFFFFFF, 0));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(124), dp(4));
+        glp.gravity = Gravity.CENTER_HORIZONTAL; glp.setMargins(0, dp(5), 0, dp(3));
+        bottomNav.addView(gesture, glp);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-1, dp(64));
+        bp.gravity = Gravity.BOTTOM;
+        root.addView(bottomNav, bp);
+        dockTrack.post(() -> moveDockPill(false));
+
+        // Sidebar drawer
+        drawer = new LinearLayout(this); drawer.setOrientation(LinearLayout.VERTICAL);
+        drawer.setBackgroundColor(0xF5101012);
+        drawer.setPadding(dp(20), dp(48), dp(20), dp(24));
+        drawer.setElevation(dp(24));
+        LinearLayout dhead = new LinearLayout(this); dhead.setOrientation(LinearLayout.HORIZONTAL);
+        dhead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView dlogo = tv("Sora", 28, INK, false); dlogo.setTypeface(Typeface.SERIF);
+        dhead.addView(dlogo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView dclose = circleBtn("✕", 14);
+        dclose.setOnClickListener(v -> drawer.setVisibility(View.GONE));
+        dhead.addView(dclose, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        drawer.addView(dhead);
+        TextView dh = tv("RECENT HISTORY", 11, MUTED, true);
+        dh.setPadding(0, dp(22), 0, dp(8));
+        drawer.addView(dh);
+        ScrollView dscroll = new ScrollView(this);
+        drawerHistory = new LinearLayout(this); drawerHistory.setOrientation(LinearLayout.VERTICAL);
+        dscroll.addView(drawerHistory);
+        drawer.addView(dscroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+        LinearLayout dfoot = new LinearLayout(this); dfoot.setOrientation(LinearLayout.HORIZONTAL);
+        dfoot.setGravity(Gravity.CENTER_VERTICAL); dfoot.setPadding(0, dp(14), 0, 0);
+        TextView dset = circleBtn("⚙", 18);
+        dset.setOnClickListener(v -> { drawer.setVisibility(View.GONE); openSettings(); });
+        dfoot.addView(dset, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        View dspace = new View(this);
+        dfoot.addView(dspace, new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView dnew = tv("+ New Tab", 13, 0xFF0C0C0E, true); dnew.setGravity(Gravity.CENTER);
+        dnew.setBackground(glass(999, 0xFFF5F4F0, 0));
+        dnew.setPadding(dp(18), dp(12), dp(18), dp(12));
+        dnew.setOnClickListener(v -> { drawer.setVisibility(View.GONE); switchNav(0); newTab(false); });
+        dfoot.addView(dnew);
+        drawer.addView(dfoot);
+        drawer.setVisibility(View.GONE);
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(300), -1);
+        dlp.gravity = Gravity.LEFT;
+        root.addView(drawer, dlp);
+
+        // History overlay
+        historyOverlay = new ScrollView(this);
+        historyOverlay.setBackgroundColor(0xFF111113);
+        historyList = new LinearLayout(this); historyList.setOrientation(LinearLayout.VERTICAL);
+        historyList.setPadding(dp(16), dp(48), dp(16), dp(24));
+        historyOverlay.addView(historyList);
+        historyOverlay.setVisibility(View.GONE);
+        root.addView(historyOverlay, new FrameLayout.LayoutParams(-1, -1));
 
         fullBox = new FrameLayout(this); fullBox.setBackgroundColor(Color.BLACK);
         fullBox.setVisibility(View.GONE);
@@ -335,37 +558,372 @@ homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.
         applyWallpaper(); buildShortcuts(); updateShield();
     }
 
-    void navAction(int i) {
-        Tab t = cur();
-        if (i == 0) { if (!t.home && t.web.canGoBack()) t.web.goBack(); else goHome(); }
-        else if (i == 1) { if (!t.home && t.web.canGoForward()) { t.home = false; t.web.goForward(); refresh(); } }
-        else if (i == 2) goHome();
-        else if (i == 3) showTabs();
+    ScrollView panelScroll() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(0xE6121214); sv.setVisibility(View.GONE);
+        return sv;
+    }
+    LinearLayout panelCol(ScrollView sv) {
+        LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(16), dp(16), dp(170));
+        sv.addView(col);
+        return col;
+    }
+    void submitComposer() {
+        String q = urlInput.getText().toString().trim();
+        if (q.isEmpty()) { voiceSearch(); return; }
+        hideKb(); switchNav(0); loadIn(cur(), smartUrl(q));
+    }
+    void togglePlus() {
+        plusPop.setVisibility(plusPop.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+    }
+    void plusAction(int i) {
+        if (i == 0) qrLens();
+        else if (i == 1) wallpaperDialog();
+        else if (i == 2) gate(this::downloadsDialog);
+        else if (i == 3) addShortcut();
+        else if (i == 4) switchNav(2);
         else menuDialog();
     }
-    void goHome() { cur().home = true; refresh(); }
+    void qrLens() {
+        try {
+            Intent in = new Intent("com.google.zxing.client.android.SCAN");
+            in.putExtra("SCAN_MODE", "QR_CODE_MODE");
+            startActivityForResult(in, 45);
+        } catch (Exception e) {
+            new AlertDialog.Builder(this).setTitle("QR & Lens")
+                .setMessage("No QR scanner app found on this phone. Install any scanner, or type the link in the search bar.")
+                .setPositiveButton("OK", null).show();
+        }
+    }
+    void engineSheet() {
+        String eng = prefs.getString("engine", "google");
+        String[] items = {(eng.equals("google") ? "✓ " : "") + "Google",
+            (eng.equals("ddg") ? "✓ " : "") + "DuckDuckGo",
+            (eng.equals("brave") ? "✓ " : "") + "Brave",
+            "🛡 Shield settings"};
+        new AlertDialog.Builder(this).setTitle("Search engine").setItems(items, (d, w) -> {
+            if (w == 0) prefs.edit().putString("engine", "google").apply();
+            else if (w == 1) prefs.edit().putString("engine", "ddg").apply();
+            else if (w == 2) prefs.edit().putString("engine", "brave").apply();
+            else shieldDialog();
+            updateShield();
+        }).show();
+    }
+    void toggleIncognito() {
+        if (cur().incognito) {
+            for (int i = 0; i < tabs.size(); i++)
+                if (!tabs.get(i).incognito) { active = i; switchNav(0); refresh(); return; }
+            switchNav(0); newTab(false);
+        } else gate(() -> { switchNav(0); newTab(true); toast("Incognito — no history saved"); });
+    }
+    void openDrawer() {
+        drawerHistory.removeAllViews();
+        JSONArray arr = jsonArr("history");
+        if (arr.length() == 0) drawerHistory.addView(tv("No history yet", 13, MUTED, false));
+        for (int i = 0; i < Math.min(arr.length(), 30); i++) {
+            JSONObject o = arr.optJSONObject(i); if (o == null) continue;
+            TextView row = tv(o.optString("title") + "\n" + hostOf(o.optString("url")), 13, INK, false);
+            row.setPadding(dp(10), dp(10), dp(10), dp(10));
+            row.setBackground(glass(16, 0x661A1A1E, 0x1AFFFFFF));
+            final String url = o.optString("url");
+            row.setOnClickListener(v -> { drawer.setVisibility(View.GONE); switchNav(0); loadIn(cur(), url); });
+            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rp.setMargins(0, 0, 0, dp(6));
+            drawerHistory.addView(row, rp);
+        }
+        drawer.setVisibility(View.VISIBLE);
+        drawer.setTranslationX(-dp(300));
+        drawer.animate().translationX(0).setDuration(280).start();
+    }
+    void openHistoryOverlay() {
+        historyList.removeAllViews();
+        LinearLayout head = new LinearLayout(this); head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = circleBtn("←", 16);
+        back.setOnClickListener(v -> historyOverlay.setVisibility(View.GONE));
+        head.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        EditText search = searchField("Search history...");
+        search.setBackground(glass(999, 0x9E222226, 0x26FFFFFF));
+        search.setPadding(dp(16), dp(8), dp(16), dp(8));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        sp.setMargins(dp(10), 0, 0, 0);
+        head.addView(search, sp);
+        historyList.addView(head);
+        LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(16), 0, 0);
+        historyList.addView(list);
+        Runnable render = () -> {
+            list.removeAllViews();
+            String q = search.getText().toString().toLowerCase(Locale.US);
+            JSONArray arr = jsonArr("history");
+            int shown = 0;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i); if (o == null) continue;
+                String label = o.optString("title") + "\n" + o.optString("url");
+                if (!q.isEmpty() && !label.toLowerCase(Locale.US).contains(q)) continue;
+                TextView row = tv(label, 13, INK, false);
+                row.setPadding(dp(12), dp(11), dp(12), dp(11));
+                row.setBackground(glass(16, 0x661A1A1E, 0x1AFFFFFF));
+                final String url = o.optString("url");
+                row.setOnClickListener(v -> { historyOverlay.setVisibility(View.GONE); switchNav(0); loadIn(cur(), url); });
+                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rp.setMargins(0, 0, 0, dp(6));
+                list.addView(row, rp); shown++;
+            }
+            if (shown == 0) list.addView(tv("No matching history", 13, MUTED, false));
+        };
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) { render.run(); }
+            public void afterTextChanged(android.text.Editable s) {}
+        });
+        render.run();
+        historyOverlay.setVisibility(View.VISIBLE);
+    }
+    void moveDockPill(boolean animate) {
+        if (dockPill == null || dockPill.getParent() == null) return;
+        View track = (View) dockPill.getParent();
+        int w = track.getWidth();
+        if (w == 0) { track.post(() -> moveDockPill(animate)); return; }
+        float target = w / 4f * navTab + (w / 4f - dp(72)) / 2f;
+        if (animate) dockPill.animate().translationX(target).setDuration(320)
+            .setInterpolator(new android.view.animation.OvershootInterpolator(0.8f)).start();
+        else dockPill.setTranslationX(target);
+        for (int i = 0; i < 4; i++) dockBtns[i].setTextColor(i == navTab ? INK : 0x8CFFFFFF);
+    }
+    void switchNav(int i) {
+        navTab = i; settingsOpen = false;
+        bookmarksPanel.setVisibility(i == 1 ? View.VISIBLE : View.GONE);
+        toolsPanel.setVisibility(i == 2 ? View.VISIBLE : View.GONE);
+        settingsPanel.setVisibility(View.GONE);
+        if (i == 1) buildBookmarksPanel();
+        if (i == 2) buildToolsPanel();
+        if (i == 3) showTabs(); else tabGridScroll.setVisibility(View.GONE);
+        moveDockPill(true);
+        refresh();
+    }
+    void openSettings() {
+        settingsOpen = true;
+        bookmarksPanel.setVisibility(View.GONE); toolsPanel.setVisibility(View.GONE);
+        tabGridScroll.setVisibility(View.GONE);
+        buildSettingsPanel();
+        settingsPanel.setVisibility(View.VISIBLE);
+        refresh();
+    }
+    void buildBookmarksPanel() {
+        bookmarksCol.removeAllViews();
+        LinearLayout head = new LinearLayout(this); head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(tv("Bookmarks", 24, INK, true),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView add = tv("+ Add", 12, 0xFF0C0C0E, true); add.setGravity(Gravity.CENTER);
+        add.setBackground(glass(999, 0xFFF5F4F0, 0)); add.setPadding(dp(14), dp(8), dp(14), dp(8));
+        add.setOnClickListener(v -> addShortcut());
+        head.addView(add);
+        bookmarksCol.addView(head);
+        JSONArray arr = jsonArr("bookmarks");
+        LinearLayout card = glassCard();
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp.setMargins(0, dp(14), 0, dp(12));
+        TextView fh = tv("Saved sites", 15, INK, true);
+        card.addView(fh);
+        card.addView(tv(arr.length() + " sites", 11, MUTED, false));
+        if (arr.length() == 0) card.addView(tv("No bookmarks yet — open a site and tap ☆", 12, MUTED, false));
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i); if (o == null) continue;
+            TextView chip = glassPill(hostOf(o.optString("url")), 12, INK, false);
+            final String url = o.optString("url");
+            chip.setOnClickListener(v -> { switchNav(0); loadIn(cur(), url); });
+            LinearLayout.LayoutParams chp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            chp.setMargins(0, dp(8), dp(6), 0);
+            card.addView(chip, chp);
+        }
+        bookmarksCol.addView(card, cp);
+        bookmarksCol.addView(tv("Speed Dial", 15, INK, true));
+        HorizontalScrollView hs = new HorizontalScrollView(this); hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+        hs.addView(row);
+        bookmarksCol.addView(hs);
+        // reuse shortcut tiles by temporarily pointing shortcutsRow
+        LinearLayout keep = shortcutsRow; shortcutsRow = row; buildShortcuts(); shortcutsRow = keep; buildShortcuts();
+    }
+    void buildToolsPanel() {
+        toolsCol.removeAllViews();
+        toolsCol.addView(tv("Web Tools", 24, INK, true));
+        LinearLayout shield = glassCard();
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp.setMargins(0, dp(14), 0, dp(14));
+        LinearLayout sh = new LinearLayout(this); sh.setOrientation(LinearLayout.HORIZONTAL);
+        sh.setGravity(Gravity.CENTER_VERTICAL);
+        sh.addView(tv("Sora Shield", 14, INK, true),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView prot = tv(adblockOn() ? "Protected" : "Off", 11, GREEN, true);
+        prot.setBackground(glass(999, 0x2634D399, 0)); prot.setPadding(dp(10), dp(3), dp(10), dp(3));
+        sh.addView(prot);
+        shield.addView(sh);
+        LinearLayout stats = new LinearLayout(this); stats.setOrientation(LinearLayout.HORIZONTAL);
+        stats.setPadding(0, dp(12), 0, dp(6));
+        String[][] st = {{String.valueOf(blockedTotal), "Ads"},
+            {String.format(Locale.US, "%.1f", savedBytes / 1048576.0), "MB saved"},
+            {String.valueOf(tabs.size()), "Tabs"}};
+        for (String[] x : st) {
+            LinearLayout cell = new LinearLayout(this); cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER_HORIZONTAL);
+            cell.setBackground(glass(16, 0x59000000, 0));
+            cell.setPadding(0, dp(10), 0, dp(10));
+            TextView n = tv(x[0], 17, INK, true); n.setGravity(Gravity.CENTER);
+            TextView l = tv(x[1], 10, MUTED, false); l.setGravity(Gravity.CENTER);
+            cell.addView(n); cell.addView(l);
+            LinearLayout.LayoutParams cellp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            cellp.setMargins(dp(3), 0, dp(3), 0);
+            stats.addView(cell, cellp);
+        }
+        shield.addView(stats);
+        shield.addView(toggleView("AdBlock Engine", adblockOn(), () -> {
+            prefs.edit().putBoolean("adblock", !adblockOn()).apply(); updateShield(); buildToolsPanel();
+            if (!cur().home) cur().web.reload();
+        }));
+        shield.addView(toggleView("Tracker Blocker", prefs.getBoolean("tracker", true), () -> {
+            prefs.edit().putBoolean("tracker", !prefs.getBoolean("tracker", true)).apply(); buildToolsPanel();
+        }));
+        shield.addView(toggleView("Cookie Popup Auto-Block", prefs.getBoolean("cookieblock", true), () -> {
+            prefs.edit().putBoolean("cookieblock", !prefs.getBoolean("cookieblock", true)).apply(); buildToolsPanel();
+            if (!cur().home) cur().web.reload();
+        }));
+        toolsCol.addView(shield, cp);
+        LinearLayout dl = glassCard();
+        dl.addView(tv("Media Downloader", 14, INK, true));
+        EditText dlUrl = searchField("Paste file / video URL");
+        dlUrl.setBackground(glass(14, 0x66000000, 0x26FFFFFF));
+        dlUrl.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp.setMargins(0, dp(10), 0, dp(10));
+        dl.addView(dlUrl, dlp);
+        TextView dlBtn = glassPill("⬇  Download", 13, CORAL, true);
+        dlBtn.setOnClickListener(v -> {
+            String u = dlUrl.getText().toString().trim();
+            if (u.isEmpty()) toast("Paste a URL first");
+            else download(smartUrl(u), null, null, null, cur());
+        });
+        dl.addView(dlBtn);
+        TextView dlList = glassPill("Downloads list", 13, INK, false);
+        dlList.setOnClickListener(v -> gate(this::downloadsDialog));
+        LinearLayout.LayoutParams dlp2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dlp2.setMargins(0, dp(8), 0, 0);
+        dl.addView(dlList, dlp2);
+        toolsCol.addView(dl);
+        TextView ai = glassPill("✦  AI Mode", 13, CORAL, true);
+        ai.setOnClickListener(v -> aiMode());
+        LinearLayout.LayoutParams aip = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        aip.setMargins(0, dp(14), 0, 0);
+        toolsCol.addView(ai, aip);
+    }
+    LinearLayout toggleView(String label, boolean on, Runnable action) {
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL); row.setPadding(0, dp(11), 0, dp(11));
+        row.addView(tv(label, 13, INK, false),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView sw = tv(on ? "●   " : "   ●", 10, Color.WHITE, true); sw.setGravity(Gravity.CENTER);
+        sw.setBackground(glass(999, on ? accent() : 0x33FFFFFF, 0));
+        row.addView(sw, new LinearLayout.LayoutParams(dp(42), dp(23)));
+        row.setOnClickListener(v -> action.run());
+        return row;
+    }
+    void buildSettingsPanel() {
+        settingsCol.removeAllViews();
+        LinearLayout head = new LinearLayout(this); head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView back = circleBtn("←", 15);
+        back.setOnClickListener(v -> switchNav(0));
+        head.addView(back, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        TextView title = tv("Settings", 22, INK, true); title.setPadding(dp(12), 0, 0, 0);
+        head.addView(title);
+        settingsCol.addView(head);
+        LinearLayout profile = glassCard();
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cp.setMargins(0, dp(14), 0, dp(12));
+        LinearLayout prow = new LinearLayout(this); prow.setOrientation(LinearLayout.HORIZONTAL);
+        prow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView avatar = tv("G", 16, INK, true); avatar.setGravity(Gravity.CENTER);
+        avatar.setBackground(glass(999, 0x26FFFFFF, 0));
+        prow.addView(avatar, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        LinearLayout ptext = new LinearLayout(this); ptext.setOrientation(LinearLayout.VERTICAL);
+        ptext.setPadding(dp(14), 0, 0, 0);
+        ptext.addView(tv("Gyan", 15, INK, true));
+        ptext.addView(tv("Sora Browser · Flagship Build", 12, MUTED, false));
+        prow.addView(ptext);
+        profile.addView(prow);
+        settingsCol.addView(profile, cp);
+        LinearLayout appear = glassCard();
+        appear.addView(tv("APPEARANCE & LIQUID GLASS", 11, MUTED, true));
+        appear.addView(tv("Accent Color", 13, INK, false));
+        LinearLayout swatches = new LinearLayout(this); swatches.setOrientation(LinearLayout.HORIZONTAL);
+        swatches.setPadding(0, dp(10), 0, dp(6));
+        int[] accents = {0xFFD97757, 0xFF34D399, 0xFF60A5FA, 0xFFA78BFA, 0xFFF5F4F0};
+        for (int a : accents) {
+            TextView sw = tv(accent() == a ? "✓" : "", 13, Color.BLACK, true); sw.setGravity(Gravity.CENTER);
+            sw.setBackground(glass(999, a, accent() == a ? 0xFFFFFFFF : 0));
+            sw.setOnClickListener(v -> { prefs.edit().putInt("accent", a).apply(); buildSettingsPanel(); refresh(); });
+            LinearLayout.LayoutParams swp = new LinearLayout.LayoutParams(dp(32), dp(32));
+            swp.setMargins(0, 0, dp(10), 0);
+            swatches.addView(sw, swp);
+        }
+        appear.addView(swatches);
+        TextView bgBtn = glassPill("Home Background · Choose image", 12, CORAL, true);
+        bgBtn.setOnClickListener(v -> wallpaperDialog());
+        appear.addView(bgBtn);
+        appear.addView(tv("Blur and dim sliders are in the wallpaper picker.", 11, MUTED, false));
+        settingsCol.addView(appear);
+        LinearLayout privacy = glassCard();
+        LinearLayout.LayoutParams pp2 = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pp2.setMargins(0, dp(12), 0, dp(12));
+        privacy.addView(tv("PRIVACY", 11, MUTED, true));
+        privacy.addView(toggleView("Biometric lock (incognito & downloads)", prefs.getBoolean("biolock", false), () -> {
+            prefs.edit().putBoolean("biolock", !prefs.getBoolean("biolock", false)).apply(); buildSettingsPanel();
+        }));
+        privacy.addView(toggleView("Ad blocker", adblockOn(), () -> {
+            prefs.edit().putBoolean("adblock", !adblockOn()).apply(); updateShield(); buildSettingsPanel();
+        }));
+        settingsCol.addView(privacy, pp2);
+        TextView more = glassPill("Search engine, history, cache & more", 13, INK, false);
+        more.setOnClickListener(v -> settingsDialog());
+        settingsCol.addView(more);
+    }
+
+    void navAction(int i) { switchNav(i); }
+    void goHome() { cur().home = true; if (navTab != 0) switchNav(0); else refresh(); }
 
     void refresh() {
         Tab t = cur();
         t.lastActive = System.currentTimeMillis();
         if (t.hibernated) wakeTab(t);
-        for (Tab x : tabs) if (x.web != null) x.web.setVisibility(x == t && !t.home ? View.VISIBLE : View.GONE);
-        homeLayout.setVisibility(t.home ? View.VISIBLE : View.GONE);
-        topBar.setVisibility(t.home ? View.GONE : View.VISIBLE);
-        wallpaper.setVisibility(t.home ? View.VISIBLE : View.GONE);
-        dimView.setVisibility(t.home ? View.VISIBLE : View.GONE);
-        homeModeLabel.setText(t.incognito ? "◐ Incognito — history, cookies and cache are not saved" : "");
+        boolean browse = navTab == 0 && !settingsOpen;
+        for (Tab x : tabs) if (x.web != null)
+            x.web.setVisibility(browse && x == t && !t.home ? View.VISIBLE : View.GONE);
+        homeLayout.setVisibility(browse && t.home ? View.VISIBLE : View.GONE);
+        webToolbar.setVisibility(browse && !t.home ? View.VISIBLE : View.GONE);
+        wallpaper.setVisibility(browse && t.home ? View.VISIBLE : View.GONE);
+        dimView.setVisibility(browse && t.home ? View.VISIBLE : View.GONE);
+        greetingView.setVisibility(t.incognito ? View.GONE : View.VISIBLE);
+        homeModeLabel.setText(t.incognito ? "◐\nIncognito" : "");
         homeModeLabel.setVisibility(t.incognito ? View.VISIBLE : View.GONE);
+        shieldPill.setText(adblockOn() ? "●  Sora Shield · Active" : "○  Sora Shield · Off");
+        centerTitle.setText(browse && !t.home && t.url != null ? hostOf(t.url) : "");
+        incognitoBtn.setTextColor(t.incognito ? CORAL : INK);
         if (!t.home && t.url != null && !urlInput.hasFocus()) urlInput.setText(t.url);
+        if (t.home && !urlInput.hasFocus() && navTab == 0) urlInput.setText("");
         tabCountBtn.setText(String.valueOf(tabs.size()));
+        composerCard.setBackground(glass(26, t.incognito ? 0xE6141418 : 0xE61A1A1E,
+            t.incognito ? 0x47FFFFFF : 0x26FFFFFF));
         updateShield();
     }
     void updateShield() {
-        String s = "🛡 " + blockedTotal;
-        if (shieldHome != null) shieldHome.setText(s);
-        if (shieldTop != null) shieldTop.setText(s);
-        if (statusPill != null) statusPill.setText((adblockOn() ? "Ad Blocker Active" : "Ad Blocker Off")
-            + " • " + blockedTotal + " blocked • ~" + String.format(Locale.US, "%.1f", savedBytes / 1048576.0) + " MB saved");
+        String eng = prefs.getString("engine", "google");
+        String name = eng.equals("ddg") ? "DuckDuckGo" : eng.equals("brave") ? "Brave" : "Google";
+        if (engineLabel != null) engineLabel.setText(name + " · Shield  " + (adblockOn() ? "●" : "○"));
+        if (statusPill != null) statusPill.setText(blockedTotal + " blocked • ~"
+            + String.format(Locale.US, "%.1f", savedBytes / 1048576.0) + " MB saved");
     }
 
     Tab newTab(boolean incognito) {
@@ -508,7 +1066,10 @@ homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.
                 "var s=document.getElementById('sora-css');if(!s){s=document.createElement('style');s.id='sora-css';"
                 + "s.textContent='ins.adsbygoogle,[id^=\"google_ads\"],[class*=\"ad-banner\"],[class*=\"advert\"],"
                 + ".taboola,.outbrain,[data-ad],[data-ad-slot],iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"]"
-                + "{display:none!important;height:0!important;min-height:0!important}';"
+                + "{display:none!important;height:0!important;min-height:0!important}"
+                + (prefs.getBoolean("cookieblock", true)
+                    ? "[class*=\"cookie\"],[id*=\"cookie\"],[class*=\"consent\"],[id*=\"consent\"]{display:none!important}" : "")
+                + "';"
                 + "document.documentElement.appendChild(s)}", null);
             if (prefs.getBoolean("forcedark", false)) applyForceDark(v);
             if (!tab.incognito && url.startsWith("http")) addHistory(tab.title, url);
@@ -655,7 +1216,7 @@ homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.
         col.setOrientation(LinearLayout.VERTICAL); col.setGravity(Gravity.CENTER_HORIZONTAL);
         col.setPadding(dp(10), dp(4), dp(10), dp(4));
         TextView c = tv(letter, 20, INK, true); c.setGravity(Gravity.CENTER);
-        c.setBackground(glass(26, 0xFF1D2836, 0x33FFFFFF));
+        c.setBackground(glass(999, 0x9E222226, 0x26FFFFFF));
         col.addView(c, new LinearLayout.LayoutParams(dp(52), dp(52)));
         TextView n = tv(name, 12, INK, false); n.setGravity(Gravity.CENTER); n.setMaxLines(1);
         n.setPadding(0, dp(6), 0, 0);
@@ -706,12 +1267,12 @@ homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.
     void showTabs() {
         tabGridScroll.removeAllViews();
         LinearLayout col = new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(18), dp(48), dp(18), dp(24));
+        col.setPadding(dp(16), dp(16), dp(16), dp(170));
         LinearLayout head = new LinearLayout(this); head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(tv("Tabs (" + tabs.size() + ")", 22, INK, true),
+        head.addView(tv("Tabs", 24, INK, true),
             new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView closeAll = pillBtn("Close all", 0xFF2A1418, 0xFFFF6B6B);
+        TextView closeAll = glassPill("Close all", 12, 0xFFFF6B6B, true);
         closeAll.setOnClickListener(v -> {
             while (tabs.size() > 1) closeTab(tabs.size() - 1);
             closeTab(0); tabGridScroll.setVisibility(View.GONE); refresh();
@@ -720,9 +1281,9 @@ homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.
         col.addView(head);
         LinearLayout actions = new LinearLayout(this); actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, dp(14), 0, dp(8));
-        TextView nt = pillBtn("+ New tab", 0xCC12351F, GREEN);
+        TextView nt = glassPill("+ New Tab", 12, 0xFF0C0C0E, true); nt.setBackground(glass(999, 0xFFF5F4F0, 0));
         nt.setOnClickListener(v -> { tabGridScroll.setVisibility(View.GONE); newTab(false); });
-        TextView ni = pillBtn("◐ Incognito", 0xB31A222C, INK);
+        TextView ni = glassPill("◐ Incognito", 12, INK, true);
         ni.setOnClickListener(v -> gate(() -> { tabGridScroll.setVisibility(View.GONE); newTab(true); }));
         LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         ap.setMargins(dp(5), 0, dp(5), 0);
@@ -748,8 +1309,7 @@ homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.
             if (t.incognito != incognito) continue;
             final int idx = i;
             LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(glass(20, i == active ? 0xFF17301F : 0xFF141B24,
-                i == active ? GREEN : 0x33FFFFFF));
+            card.setBackground(glass(22, 0x8F1A1A1E, i == active ? accent() : 0x26FFFFFF));
             card.setPadding(dp(14), dp(12), dp(14), dp(12));
             LinearLayout top = new LinearLayout(this); top.setOrientation(LinearLayout.HORIZONTAL);
             top.addView(tv(t.incognito ? "◐" : "◍", 16, GREEN, true),
@@ -884,7 +1444,7 @@ homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.
                     break;
                 }
                 case 10: wallpaperDialog(); break;
-                case 11: settingsDialog(); break;
+                case 11: openSettings(); break;
                 case 12:
                     if (cur().url != null) {
                         Intent sh = new Intent(Intent.ACTION_SEND);
@@ -922,7 +1482,7 @@ homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.
                 prefs.edit().putBoolean("biolock", !prefs.getBoolean("biolock", false)).apply();
                 toast("Biometric lock " + (prefs.getBoolean("biolock", false) ? "on" : "off"));
             } else new AlertDialog.Builder(this).setTitle("Sora Browser")
-                .setMessage("Fast, lightweight browser by Gyan.\n\nReal network ad-blocker, multi-tab, incognito, downloads, AI Mode (web AI chat), bookmarks and history.\n\nVersion 1.0.0")
+                .setMessage("Fast, lightweight browser by Gyan.\n\nReal network ad-blocker, multi-tab, incognito, downloads, AI Mode (web AI chat), bookmarks and history.\n\nVersion 2.0.0")
                 .setPositiveButton("OK", null).show();
             if (w < 4) toast("Saved");
         }).show();
@@ -1002,6 +1562,10 @@ homeLayout.addView(hs, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.
         }
     }
     @Override public void onBackPressed() {
+        if (plusPop.getVisibility() == View.VISIBLE) { plusPop.setVisibility(View.GONE); return; }
+        if (drawer.getVisibility() == View.VISIBLE) { drawer.setVisibility(View.GONE); return; }
+        if (historyOverlay.getVisibility() == View.VISIBLE) { historyOverlay.setVisibility(View.GONE); return; }
+        if (settingsOpen || navTab != 0) { switchNav(0); return; }
         if (customView != null) {
             fullBox.removeAllViews(); fullBox.setVisibility(View.GONE);
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
