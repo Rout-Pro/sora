@@ -1,1 +1,3 @@
 -keep class com.gyan.sora.** { *; }
+-keepclassmembers class com.gyan.sora.MainActivity$Bridge { public *; }
+-keepattributes JavascriptInterface
