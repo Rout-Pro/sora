@@ -1507,8 +1507,8 @@ public class MainActivity extends Activity {
             s.put("searchEngineId", engineId());
             s.put("aiCard", aiCardOn());
             s.put("accent", prefs.getString("accentHex", "#E07A5F"));
-            s.put("videoBlur", prefs.getFloat("videoBlur", 10f));
-            s.put("videoDim", prefs.getFloat("videoDim", 0.42f));
+            float _vb=prefs.getFloat("videoBlur", 3f); s.put("videoBlur", _vb==10f?3f:_vb);
+            float _vd=prefs.getFloat("videoDim", 0.28f); s.put("videoDim", _vd==0.42f?0.28f:_vd);
             s.put("glassIntensity", prefs.getFloat("glassIntensity", 26f));
             s.put("bgAudio", bgAudioOn());
             s.put("doh", prefs.getString("doh", "off"));
