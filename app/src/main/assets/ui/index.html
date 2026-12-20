@@ -846,6 +846,7 @@
 
     <!-- FLOATING "ASK SORA" COMPOSER WITH NANO BANANA 3 -->
     <div id="composer-wrap">
+      <div id="suggest-box" style="display:none;flex-direction:column;gap:4px;margin:0 4px 8px;"></div>
       <div id="quick-chips">
         <button type="button" class="btn liquid-pill chip-btn" onmousedown="event.preventDefault()" onclick="insertChip('https://')">https://</button>
         <button type="button" class="btn liquid-pill chip-btn" onmousedown="event.preventDefault()" onclick="insertChip('.com')">.com</button>
@@ -867,6 +868,7 @@
               spellcheck="false"
               placeholder="Ask Sora or enter URL..."
               onfocus="onAskSoraFocus()"
+              oninput="onComposerInput(this.value)"
               onclick="triggerNanoBananaBurst()"
             />
           </form>
@@ -876,7 +878,7 @@
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
               </button>
               <button type="button" class="btn liquid-pill c-engine-pill" onmousedown="event.preventDefault()" onclick="triggerNanoBananaBurst(); openEngineSheet();">
-                <span id="engine-pill-label">Sora AI ✦</span>
+                <span id="engine-pill-label">Google</span>
               </button>
             </div>
             <div class="composer-right">
@@ -1021,8 +1023,8 @@
     incognito: false,
     incognitoPinEnabled: false,
     incognitoUnlocked: false,
-    nanoBananaEnabled: true, desktop:false, bgAudio:false, aiConfigured:false,
-    searchEngine: 'Sora AI ✦',
+    nanoBananaEnabled: true, desktop:false, bgAudio:false, aiConfigured:false, keysConfigured:{}, turbo:false, hotTabs:1, frozenTabs:0, ramSavedMb:0, cacheSize:'—',
+    searchEngine: 'Google', searchEngineId:'google', aiCard:false,
     accent: '#E07A5F',
     videoBlur: 10,
     videoDim: 0.42,
@@ -1344,6 +1346,7 @@
   }
 
   function navigateTo(input) {
+    hideSuggest();
     dismissKeyboard();
     closePlusPopover();
     runLoadingBar();
@@ -1468,15 +1471,20 @@
     document.getElementById('center-modal').classList.remove('open');
   }
 
+  function setSearchEngine(id,label){
+    state.searchEngineId=id; state.searchEngine=label;
+    bridge('setting',{key:'engine',value:id});
+    render();
+  }
   function openEngineSheet() {
-    const engines = ['Sora AI ✦', 'Google', 'DuckDuckGo', 'Brave'];
+    const engines = [['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave'],['bing','Bing'],['startpage','Startpage'],['yahoo','Yahoo'],['youtube','YouTube']];
     openBottomSheet(`
       <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);margin-bottom:10px;">Search &amp; AI Engine</div>
       <div style="display:flex;flex-direction:column;gap:6px;">
-        ${engines.map(e => `
-          <button type="button" class="btn" style="width:100%;justify-content:space-between;padding:12px 14px;border-radius:16px;background:${state.searchEngine===e?'rgba(255,255,255,0.14)':'rgba(255,255,255,0.05)'};font-size:14.5px;font-weight:500;" onclick="state.searchEngine='${e}'; bridge('setting',{key:'engine',value:'${e}'}); closeBottomSheet(); render();">
-            <span>${e}</span>
-            ${state.searchEngine===e?'<span style="color:var(--accent);font-weight:700;">✓</span>':''}
+        ${engines.map(([id,label]) => `
+          <button type="button" class="btn" style="width:100%;justify-content:space-between;padding:12px 14px;border-radius:16px;background:${state.searchEngineId===id?'rgba(255,255,255,0.14)':'rgba(255,255,255,0.05)'};font-size:14.5px;font-weight:500;" onclick="setSearchEngine('${id}','${label}'); closeBottomSheet();">
+            <span>${label}</span>
+            ${state.searchEngineId===id?'<span style="color:var(--accent);font-weight:700;">✓</span>':''}
           </button>
         `).join('')}
       </div>
@@ -1545,6 +1553,7 @@
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); document.getElementById('find-bar').classList.add('show'); document.getElementById('find-input').focus(); overlaySync();">Find in Page</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('bookmark',{});">Bookmark Page</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('splitScreen',{});">${state.splitActive?'Close Split Screen':'Split Screen (dual tabs)'}</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('compareTabs',{});">✦ Compare Tabs (AI)</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('savePdf',{});">Save as PDF (offline)</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('whitelistSite',{});">${state.siteWhitelisted?'Shield ON for this site':'Shield OFF for this site'}</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,80,80,0.14);color:#FCA5A5;font-size:13.5px;" onclick="closeBottomSheet(); bridge('burn',{});">🔥 Burn — close all &amp; clear</button>
@@ -1893,13 +1902,44 @@
         </div>
 
         <div class="liquid-glass" style="border-radius:22px;padding:15px;display:flex;flex-direction:column;gap:12px;">
-          <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">Sora AI</div>
-          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.5;">${state.aiConfigured?'AI key saved in this app (encrypted).':'NOT CONFIGURED — add your own Gemini, Groq or OpenRouter key. It stays in this app only.'}</div>
-          <input id="ai-key-input" type="password" placeholder="Paste API key" style="width:100%;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:13px;outline:none;">
-          <div style="display:flex;gap:8px;">
-            <button type="button" class="btn" style="flex:1;padding:10px;border-radius:99px;background:#F5F4F0;color:#000;font-size:13px;font-weight:600;" onclick="bridge('saveAiKey',{key:document.getElementById('ai-key-input').value});document.getElementById('ai-key-input').value='';">Save key</button>
-            <button type="button" class="btn" style="flex:1;padding:10px;border-radius:99px;background:rgba(255,255,255,0.1);font-size:13px;" onclick="bridge('clearAiKey',{})">Remove</button>
+          <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">Engine</div>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.6;">
+            Active tabs: <b style="color:#fff">${state.hotTabs}</b> · Frozen: <b style="color:#fff">${state.frozenTabs}</b> · RAM saved (est.): <b style="color:#fff">${state.ramSavedMb} MB</b><br>
+            Cache size: <b style="color:#fff">${state.cacheSize}</b> · Max 4 hot tabs, older tabs freeze automatically.
           </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <div>
+              <div style="font-size:14px;font-weight:500;">Turbo Mode</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);">Lite data (images off) + aggressive pre-connect</div>
+            </div>
+            <button type="button" class="btn toggle-track ${state.turbo?'on':''}" onclick="state.turbo=!state.turbo; bridge('setting',{key:'turbo',value:state.turbo}); render();"><span class="toggle-thumb"></span></button>
+          </div>
+          <div>
+            <div style="font-size:13px;margin-bottom:8px;">Search Engine</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${[['google','Google'],['duckduckgo','DuckDuckGo'],['brave','Brave'],['bing','Bing'],['startpage','Startpage'],['yahoo','Yahoo'],['youtube','YouTube']].map(([id,label])=>`
+                <button type="button" class="btn liquid-pill" style="padding:7px 12px;border-radius:99px;font-size:12.5px;${state.searchEngineId===id?'background:#F5F4F0;color:#000;font-weight:600;':''}" onclick="setSearchEngine('${id}','${label}')">${label}</button>`).join('')}
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <div>
+              <div style="font-size:14px;font-weight:500;">AI Answer Card</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);">Off by default. On = cited AI card on questions. Spark always works.</div>
+            </div>
+            <button type="button" class="btn toggle-track ${state.aiCard?'on':''}" onclick="state.aiCard=!state.aiCard; bridge('setting',{key:'aiCard',value:state.aiCard}); render();"><span class="toggle-thumb"></span></button>
+          </div>
+          <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="bridge('clearCache',{})">Clear engine cache</button>
+        </div>
+
+        <div class="liquid-glass" style="border-radius:22px;padding:15px;display:flex;flex-direction:column;gap:12px;">
+          <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">API Keys &amp; Engine</div>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.5;">Your own free keys, encrypted in this app only — never sent anywhere except their provider. AI failover: Groq → Gemini → OpenRouter → Pollinations (zero-key). Search snippets: Tavily / Serper / Exa, else DuckDuckGo.</div>
+          ${[['groq','Groq (gsk_…)'],['gemini','Gemini (AIza…)'],['openrouter','OpenRouter (sk-or…)'],['tavily','Tavily search'],['serper','Serper search'],['exa','Exa search']].map(([id,label])=>`
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input id="key-${id}" type="password" placeholder="${label}${state.keysConfigured&&state.keysConfigured[id]?' · saved ✓':''}" style="flex:1;min-width:0;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:13px;outline:none;">
+            <button type="button" class="btn liquid-pill" style="padding:9px 14px;border-radius:99px;font-size:12.5px;flex-shrink:0;" onclick="bridge('saveProviderKey',{provider:'${id}',key:document.getElementById('key-${id}').value});document.getElementById('key-${id}').value='';">Save</button>
+          </div>`).join('')}
+          <button type="button" class="btn" style="width:100%;padding:10px;border-radius:99px;background:rgba(255,80,80,0.14);color:#FCA5A5;font-size:13px;" onclick="bridge('clearProviderKeys',{})">Remove all keys</button>
         </div>
 
         <div class="liquid-glass" style="border-radius:22px;padding:15px;display:flex;flex-direction:column;gap:10px;">
@@ -1907,7 +1947,7 @@
           <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.45;">Default browser banne par Origin Island copied link par Sora ka “Open link” dikhayega.</div>
           <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="switchNavTab(2)">Downloads</button>
           <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,80,80,0.14);color:#FCA5A5;font-size:13.5px;" onclick="bridge('clearData',{})">Clear browsing data</button>
-          <div style="font-size:11.5px;color:var(--text-secondary);text-align:center;">Sora Browser 3.1.0 · Liquid Glass hybrid</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);text-align:center;">Sora Browser 3.2.0 · Core Engine</div>
         </div>
       </div>
     `;
@@ -1934,7 +1974,9 @@
 </style>
 <div id="page-toolbar">
   <div style="display:flex;gap:6px">
-    <button type="button" class="btn liquid-pill" onclick="goHomeNative()">← Home</button>
+    <button type="button" class="btn liquid-pill" id="tb-back" onclick="bridge('back',{})">‹</button>
+    <button type="button" class="btn liquid-pill" id="tb-forward" onclick="bridge('forward',{})">›</button>
+    <button type="button" class="btn liquid-pill" onclick="goHomeNative()">⌂</button>
     <button type="button" class="btn liquid-pill" style="color:#FFD84D;font-weight:600" onclick="bridge('spark',{})">✦ Spark</button>
     <button type="button" class="btn liquid-pill" onclick="bridge('askPage',{})">Ask Sora</button>
   </div>
@@ -1983,6 +2025,9 @@
       document.getElementById('url-input').value=d.page.url||'';
       const sn=document.getElementById('top-sniffer-btn');
       sn.classList.toggle('show',!!d.page.sniffed);sn.textContent='↓ Video';
+      const bb=document.getElementById('tb-back'),bf=document.getElementById('tb-forward');
+      if(bb)bb.style.opacity=d.page.canGoBack?'1':'0.35';
+      if(bf)bf.style.opacity=d.page.canGoForward?'1':'0.35';
     }
     render();
   };
@@ -2022,12 +2067,60 @@
     if(px>40&&!isSearchFocused)onAskSoraFocus();
     if(px<=40&&isSearchFocused)dismissKeyboard();
   };
+  let aiSourcesHtml='', aiQuery='';
   window.nativeAi=function(title,text){
     const el=document.getElementById('ai-answer');
-    el.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="color:#FFD84D;font-weight:600;font-size:13px">✦ '+esc(title)+'</span><button type="button" class="btn" onclick="closeAi()">✕</button></div><div style="font-size:13.5px;line-height:1.6;white-space:pre-wrap">'+esc(text)+'</div>';
+    el.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><span style="color:#FFD84D;font-weight:600;font-size:13px">✦ '+esc(title)+'</span><span id="ai-provider" style="font-size:11px;color:var(--text-secondary)"></span><button type="button" class="btn" onclick="closeAi()">✕</button></div>'
+      +'<div id="ai-stream-text" style="font-size:13.5px;line-height:1.6;white-space:pre-wrap">'+esc(text)+'</div>'
+      +'<div id="ai-sources">'+aiSourcesHtml+'</div>';
     el.classList.add('show');overlaySync();
   };
-  function closeAi(){document.getElementById('ai-answer').classList.remove('show');overlaySync();}
+  window.onSoraAIStream=function(token){
+    const t=document.getElementById('ai-stream-text');
+    if(t){t.textContent+=token;const el=document.getElementById('ai-answer');el.scrollTop=el.scrollHeight;}
+  };
+  window.onSoraAIProvider=function(label){
+    const p=document.getElementById('ai-provider'); if(p)p.textContent=label;
+  };
+  window.onSoraAIDone=function(label){
+    const p=document.getElementById('ai-provider'); if(p)p.textContent=label+' ✓';
+    const box=document.getElementById('ai-sources');
+    if(box&&aiQuery&&!box.dataset.cont){
+      box.dataset.cont='1';
+      box.innerHTML+='<button type="button" class="btn liquid-pill" style="margin-top:10px;padding:8px 14px;border-radius:99px;font-size:12.5px;color:#FFD84D;" onclick="continueAi()">Continue in Sora AI</button>';
+    }
+  };
+  window.nativeAiSources=function(sources,query){
+    aiQuery=query||'';
+    aiSourcesHtml=(sources&&sources.length)
+      ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">'
+        +sources.map(function(src,i){
+          return '<button type="button" class="btn liquid-pill" style="padding:6px 10px;border-radius:99px;font-size:11px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" onclick="navigateTo('+JSON.stringify(src.url)+')">['+(i+1)+'] '+esc(src.title)+'</button>';
+        }).join('')+'</div>'
+      : '';
+    const box=document.getElementById('ai-sources');
+    if(box)box.innerHTML=aiSourcesHtml;
+  };
+  function continueAi(){bridge('askAi',{q:'Explain more: '+aiQuery});}
+  function closeAi(){bridge('aiCancel',{});aiSourcesHtml='';aiQuery='';document.getElementById('ai-answer').classList.remove('show');overlaySync();}
+  // Autocomplete: 180ms debounce, stale replies dropped by sequence
+  let suggestTimer=null, suggestSeq=0;
+  function onComposerInput(value){
+    clearTimeout(suggestTimer);
+    const q=(value||'').trim();
+    if(q.length<2){hideSuggest();bridge('suggestCancel',{});return;}
+    const seq=++suggestSeq;
+    suggestTimer=setTimeout(()=>bridge('suggest',{q:q,seq:seq}),180);
+  }
+  function hideSuggest(){const b=document.getElementById('suggest-box');if(b){b.style.display='none';b.innerHTML='';}}
+  window.nativeSuggest=function(seq,items){
+    if(seq!==suggestSeq||!items||!items.length)return;
+    const b=document.getElementById('suggest-box');
+    b.innerHTML=items.map(function(x){
+      return '<button type="button" class="btn liquid-pill" onmousedown="event.preventDefault()" style="justify-content:flex-start;padding:10px 14px;border-radius:14px;font-size:13.5px;text-align:left;" onclick="hideSuggest();navigateTo('+JSON.stringify(x)+')">⌕&nbsp; '+esc(x)+'</button>';
+    }).join('');
+    b.style.display='flex';
+  };
   window.nativeReader=function(title,text){
     const el=document.getElementById('reader-view');
     el.innerHTML='<button type="button" class="btn liquid-pill" style="padding:7px 14px;border-radius:99px;margin-bottom:18px" onclick="closeReader()">← Close reader</button>'
