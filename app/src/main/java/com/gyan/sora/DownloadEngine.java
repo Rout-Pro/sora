@@ -49,6 +49,7 @@ public class DownloadEngine {
         public long id;
         public String url = "", title = "Download", quality = "", status = "Queued";
         public String error = "", savedPath = "", cookie, ua, referer;
+        public boolean vault = false;
         public int progress = 0;
         public long total = 0, done = 0, speed = 0;
         final AtomicBoolean paused = new AtomicBoolean(false);
@@ -74,7 +75,14 @@ public class DownloadEngine {
 
     public Job start(String url, String title, String quality,
                      String cookie, String ua, String referer) {
+        return start(url, title, quality, cookie, ua, referer, false);
+    }
+
+    /** Download straight into the Private Vault (internal storage). */
+    public Job start(String url, String title, String quality,
+                     String cookie, String ua, String referer, boolean vault) {
         Job j = new Job();
+        j.vault = vault;
         j.id = nextId++;
         j.url = url;
         j.title = (title == null || title.isEmpty()) ? fileNameOf(url) : title;
@@ -518,6 +526,17 @@ public class DownloadEngine {
         String name = sanitize(j.title);
         if (!name.contains(".")) name += extOf(j.url);
         String mime = mimeOf(name);
+        if (j.vault) {
+            File dir = new File(ctx.getFilesDir(), "sora_vault");
+            if (!dir.exists()) dir.mkdirs();
+            File nomedia = new File(dir, ".nomedia");
+            try { if (!nomedia.exists()) nomedia.createNewFile(); }
+            catch (Exception ignored) {}
+            File dest = new File(dir, name);
+            copyFile(file, dest);
+            j.savedPath = "Private Vault/" + name;
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put(MediaStore.Downloads.DISPLAY_NAME, name);
@@ -579,7 +598,7 @@ public class DownloadEngine {
 
     static String extOf(String url) {
         String lower = url.toLowerCase(Locale.US);
-        for (String e : new String[]{".mp4", ".webm", ".mkv", ".mp3", ".m4a", ".pdf", ".apk"})
+        for (String e : new String[]{".mp4", ".webm", ".mkv", ".mp3", ".m4a", ".pdf", ".apk", ".jpg", ".png", ".webp"})
             if (lower.contains(e)) return e;
         return ".mp4";
     }
@@ -593,6 +612,10 @@ public class DownloadEngine {
         if (l.endsWith(".m4a")) return "audio/mp4";
         if (l.endsWith(".pdf")) return "application/pdf";
         if (l.endsWith(".apk")) return "application/vnd.android.package-archive";
+        if (l.endsWith(".jpg") || l.endsWith(".jpeg")) return "image/jpeg";
+        if (l.endsWith(".png")) return "image/png";
+        if (l.endsWith(".webp")) return "image/webp";
+        if (l.endsWith(".txt")) return "text/plain";
         return "application/octet-stream";
     }
 
@@ -614,6 +637,7 @@ public class DownloadEngine {
                     o.put("quality", j.quality); o.put("status", j.status);
                     o.put("progress", j.progress); o.put("error", j.error);
                     o.put("savedPath", j.savedPath);
+                    o.put("vault", j.vault);
                     arr.put(o);
                 }
             }
@@ -637,6 +661,7 @@ public class DownloadEngine {
                 j.progress = o.optInt("progress");
                 j.error = o.optString("error");
                 j.savedPath = o.optString("savedPath");
+                j.vault = o.optBoolean("vault", false);
                 jobs.add(j);
             }
         } catch (Exception ignored) {}
@@ -656,6 +681,7 @@ public class DownloadEngine {
                     o.put("error", j.error);
                     o.put("speed", j.speed);
                     o.put("savedPath", j.savedPath);
+                    o.put("vault", j.vault);
                     out.put(o);
                 } catch (Exception ignored) {}
             }
