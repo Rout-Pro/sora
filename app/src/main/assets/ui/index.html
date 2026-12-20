@@ -949,7 +949,10 @@
       </div>
       <div style="font-size:11.5px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:rgba(255,255,255,0.42);margin-bottom:10px;">Recents</div>
       <div id="drawer-history-list" style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px;"></div>
-      <button type="button" class="btn" style="justify-content:flex-start;gap:10px;padding:12px 10px;border-top:1px solid rgba(255,255,255,0.08);margin-top:8px;font-size:14px;color:rgba(255,255,255,0.85);" onclick="closeDrawer(); switchNavTab(2);">
+      <button type="button" class="btn" style="justify-content:flex-start;gap:10px;padding:12px 10px;border-top:1px solid rgba(255,255,255,0.08);margin-top:8px;font-size:14px;color:rgba(255,255,255,0.85);" onclick="closeDrawer(); bridge('vaultOpen',{});">
+        <span>🔒</span><span>Private Vault</span>
+      </button>
+      <button type="button" class="btn" style="justify-content:flex-start;gap:10px;padding:12px 10px;font-size:14px;color:rgba(255,255,255,0.85);" onclick="closeDrawer(); switchNavTab(2);">
         <span>◫</span><span>Connectors &amp; Extensions</span>
       </button>
       <div style="padding-top:12px;border-top:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;justify-content:space-between;">
@@ -1053,6 +1056,8 @@
     trackersBlocked: 0,
     dataSavedMb: 0,
     downloads: [],
+    archivedTabs: [], offlineLibrary: [],
+    pinchSummarize: true, autoArchive: '7d', ttsLang: 'auto', translateTarget: 'auto', translated: false, vaultOpen: false,
 
     // Tabs & Spaces
     activeSpace: 'All',
@@ -1533,7 +1538,36 @@
 
   function openVoiceModal(){ bridge('voice',{}); }
 
-  function openSparkSummarySheet(){ bridge('spark',{}); }
+  function openSparkSummarySheet(){ openSparkSheet(); }
+  function openSparkSheet(){
+    openBottomSheet(`
+      <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:#FFD84D;margin-bottom:10px;">✦ Spark</div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" class="btn" style="width:100%;padding:12px;border-radius:14px;background:rgba(255,216,77,0.14);font-size:14px;" onclick="closeBottomSheet(); bridge('spark',{});">✦ Summarize page</button>
+        <button type="button" class="btn" style="width:100%;padding:12px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:14px;" onclick="closeBottomSheet(); bridge('agent',{});">🤖 Agent mode — prices · specs · tables · links · contacts</button>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;">
+          <button type="button" class="btn liquid-pill" style="padding:9px 4px;border-radius:12px;font-size:12px;" onclick="closeBottomSheet(); bridge('agentCommand',{cmd:'cheapest'});">Cheapest</button>
+          <button type="button" class="btn liquid-pill" style="padding:9px 4px;border-radius:12px;font-size:12px;" onclick="closeBottomSheet(); bridge('agentCommand',{cmd:'highlight dates'});">Highlight dates</button>
+          <button type="button" class="btn liquid-pill" style="padding:9px 4px;border-radius:12px;font-size:12px;" onclick="closeBottomSheet(); bridge('agentCommand',{cmd:'scroll to reviews'});">Reviews</button>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <input id="agent-cmd" type="text" placeholder="Agent command… (e.g. compare prices)" style="flex:1;min-width:0;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:13px;outline:none;">
+          <button type="button" class="btn" style="padding:10px 16px;border-radius:12px;background:#FFD84D;color:#000;font-size:13px;font-weight:600;" onclick="var v=document.getElementById('agent-cmd').value; closeBottomSheet(); bridge('agentCommand',{cmd:v});">Run</button>
+        </div>
+        <div style="font-size:11px;color:var(--text-secondary);line-height:1.45;">Agent always asks before clicking, submitting or opening a link. It never enters passwords, payment or personal details.</div>
+      </div>`);
+  }
+  function openTranslateSheet(){
+    if(state.translated){ bridge('translateRevert',{}); return; }
+    openBottomSheet(`
+      <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);margin-bottom:10px;">🌐 Translate page</div>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <button type="button" class="btn" style="width:100%;padding:12px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:14px;" onclick="closeBottomSheet(); bridge('translatePage',{target:'hi'});">Hindi में अनुवाद</button>
+        <button type="button" class="btn" style="width:100%;padding:12px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:14px;" onclick="closeBottomSheet(); bridge('translatePage',{target:'en'});">Translate to English</button>
+        <button type="button" class="btn" style="width:100%;padding:12px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:14px;" onclick="closeBottomSheet(); bridge('translatePage',{target:'auto'});">Auto (Hindi ⇄ English)</button>
+        <div style="font-size:11px;color:var(--text-secondary);">Layout stays same. “Translated • Show Original” banner appears on the page to revert.</div>
+      </div>`);
+  }
 
   function openPageOverflowSheet() {
     openBottomSheet(`
@@ -1553,6 +1587,11 @@
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); document.getElementById('find-bar').classList.add('show'); document.getElementById('find-input').focus(); overlaySync();">Find in Page</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('bookmark',{});">Bookmark Page</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('splitScreen',{});">${state.splitActive?'Close Split Screen':'Split Screen (dual tabs)'}</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,216,77,0.14);font-size:13.5px;" onclick="closeBottomSheet(); openSparkSheet();">✦ Spark / Agent mode</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('readAloud',{});">🔊 Read Aloud</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); openTranslateSheet();">🌐 Translate page${state.translated?' — Show Original':''}</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('saveOffline',{});">⬇ Save Offline (Library)</button>
+        <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('vaultOpen',{});">🔒 Private Vault</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('compareTabs',{});">✦ Compare Tabs (AI)</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('savePdf',{});">Save as PDF (offline)</button>
         <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="closeBottomSheet(); bridge('whitelistSite',{});">${state.siteWhitelisted?'Shield ON for this site':'Shield OFF for this site'}</button>
@@ -1702,17 +1741,38 @@
           <button type="button" class="btn" style="padding:7px 14px;border-radius:99px;background:#F5F4F0;color:#000;font-size:12.5px;font-weight:600;" onclick="openNewFolderModal()">+ New folder</button>
         </div>
         <div style="display:flex;flex-direction:column;gap:10px;">
-          ${state.bookmarkFolders.map(f => `
+          ${state.bookmarkFolders.map((f,fi) => `
             <div class="liquid-glass" style="border-radius:22px;padding:15px;">
               <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                 <span style="font-size:15px;font-weight:600;">${f.name}</span>
                 <span style="font-size:12px;color:var(--text-secondary);">${f.items.length} sites</span>
               </div>
               <div style="display:flex;flex-wrap:wrap;gap:6px;">
-                ${f.items.length ? f.items.map(s => `<button type="button" class="btn liquid-pill" style="padding:5px 11px;border-radius:99px;font-size:12px;" onclick="navigateTo('${s}')">${s}</button>`).join('') : `<span style="font-size:12px;color:var(--text-secondary);">Empty folder</span>`}
+                ${f.items.length ? f.items.map((s,ii) => `<span style="display:inline-flex;gap:2px;align-items:center;"><button type="button" class="btn liquid-pill" style="padding:5px 11px;border-radius:99px;font-size:12px;" onclick="navigateTo('${s}')">${s}</button><button type="button" class="btn liquid-pill" style="padding:5px 8px;border-radius:99px;font-size:11px;" title="Move to Vault" onclick="bridge('moveBookmarkToVault',{folder:${fi},index:${ii}})">🔒</button></span>`).join('') : `<span style="font-size:12px;color:var(--text-secondary);">Empty folder</span>`}
               </div>
             </div>
           `).join('')}
+        </div>
+        <div class="liquid-glass" style="border-radius:22px;padding:15px;margin-top:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <span style="font-size:15px;font-weight:600;">⬇ Offline Library</span>
+            <button type="button" class="btn liquid-pill" style="padding:6px 12px;border-radius:99px;font-size:12px;color:var(--accent);" onclick="bridge('saveOffline',{})">Save current page</button>
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:10px;">
+            <input id="offline-q" type="text" placeholder="Search offline pages (keyword)…" style="flex:1;min-width:0;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,0.45);border:1px solid rgba(255,255,255,0.16);color:#fff;font-size:13px;outline:none;">
+            <button type="button" class="btn liquid-pill" style="padding:10px 14px;border-radius:12px;font-size:12.5px;color:var(--accent);flex-shrink:0;" onclick="bridge('offlineSearch',{q:document.getElementById('offline-q').value})">Search</button>
+            <button type="button" class="btn liquid-pill" style="padding:10px 12px;border-radius:12px;font-size:12.5px;flex-shrink:0;" onclick="bridge('offlineSearch',{q:''})">All</button>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            ${state.offlineLibrary.length ? state.offlineLibrary.map(o => `
+              <div style="display:flex;align-items:center;gap:6px;background:rgba(0,0,0,0.35);border-radius:14px;padding:10px 12px;">
+                <button type="button" class="btn" style="flex:1;min-width:0;flex-direction:column;align-items:flex-start;text-align:left;padding:0;" onclick="bridge('offlineOpen',{id:${o.id}})">
+                  <span style="font-size:13.5px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(o.title||'Saved page')}</span>
+                  <span style="font-size:11px;color:var(--text-secondary);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(o.url||'')}</span>
+                </button>
+                <button type="button" class="btn liquid-pill" style="padding:6px 10px;border-radius:99px;font-size:11px;color:#FCA5A5;flex-shrink:0;" onclick="bridge('offlineDelete',{id:${o.id}})">Delete</button>
+              </div>`).join('') : `<span style="font-size:12px;color:var(--text-secondary);">No offline pages yet — open a page and tap Save Offline. Works without internet, keyword search included.</span>`}
+          </div>
         </div>
       </div>
     `;
@@ -1756,6 +1816,12 @@
         </div>
 
         <div class="liquid-glass" style="border-radius:24px;padding:16px;">
+          <div style="font-size:14.5px;font-weight:600;margin-bottom:8px;">🔒 Private Vault</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.5;margin-bottom:10px;">Fingerprint / PIN locked. Files stay inside Sora only — gallery me nahi dikhte. Quality picker me “Download to Vault”, downloads/bookmarks par 🔒 Move to Vault.</div>
+          <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:#F5F4F0;color:#000;font-size:13.5px;font-weight:600;" onclick="bridge('vaultOpen',{})">Open Private Vault</button>
+        </div>
+
+        <div class="liquid-glass" style="border-radius:24px;padding:16px;">
           <div style="font-size:14.5px;font-weight:600;margin-bottom:10px;">Universal Video Downloader</div>
           <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px;">Paste any page or video link — Sora finds the stream, shows quality choices, saves to Downloads/Sora.</div>
           <input id="dl-url-input" type="text" placeholder="Paste video URL (YouTube, X, Reel...)" style="width:100%;padding:9px 12px;border-radius:12px;background:rgba(0,0,0,0.4);border:1px solid rgba(255,255,255,0.14);color:#fff;font-size:13px;outline:none;margin-bottom:10px;">
@@ -1780,6 +1846,7 @@
                   ${d.status==='Paused'?`<button type="button" class="btn liquid-pill" style="padding:5px 12px;border-radius:99px;font-size:11px;color:var(--accent);" onclick="bridge('dlResume',{id:${d.id}})">Resume</button>`:''}
                   ${d.status==='Failed'||d.status==='Cancelled'?`<button type="button" class="btn liquid-pill" style="padding:5px 12px;border-radius:99px;font-size:11px;color:var(--accent);" onclick="bridge('dlRetry',{id:${d.id}})">Retry</button>`:''}
                   ${d.status==='Downloading'||d.status==='Paused'?`<button type="button" class="btn liquid-pill" style="padding:5px 12px;border-radius:99px;font-size:11px;color:#FCA5A5;" onclick="bridge('dlCancel',{id:${d.id}})">Cancel</button>`:''}
+                  ${d.vault?`<span style="font-size:11px;color:#FFD84D;padding:5px 4px;">🔒 In Vault</span>`:(d.progress>=100?`<button type="button" class="btn liquid-pill" style="padding:5px 12px;border-radius:99px;font-size:11px;color:#FFD84D;" onclick="bridge('moveDownloadToVault',{id:${d.id}})">🔒 Move to Vault</button>`:'')}
                 </div>`:''}
               </div>
             `).join('')}
@@ -1811,7 +1878,7 @@
             <div onclick="switchToTab(${t.id})" class="liquid-glass" style="border-radius:22px;padding:14px;height:126px;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer;${t.id===state.activeTabId?'border-color:var(--accent);':''}">
               <div style="display:flex;justify-content:space-between;align-items:center;">
                 <span style="font-size:10.5px;padding:2px 8px;border-radius:99px;background:rgba(255,255,255,0.1);color:var(--text-secondary);">${t.space}</span>
-                <button type="button" class="btn" style="width:24px;height:24px;border-radius:99px;background:rgba(255,255,255,0.1);font-size:11px;" onclick="closeTab(${t.id}, event)">✕</button>
+                <span style="display:flex;gap:4px;"><button type="button" class="btn" style="width:24px;height:24px;border-radius:99px;background:rgba(255,255,255,0.1);font-size:11px;" title="Archive tab" onclick="event.stopPropagation(); bridge('archiveTab',{id:${t.id}})">🗄</button><button type="button" class="btn" style="width:24px;height:24px;border-radius:99px;background:rgba(255,255,255,0.1);font-size:11px;" onclick="closeTab(${t.id}, event)">✕</button></span>
               </div>
               <div>
                 <div style="font-size:13.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${t.title}</div>
@@ -1820,6 +1887,21 @@
             </div>
           `).join('')}
         </div>
+        ${state.archivedTabs.length ? `
+        <div style="margin-top:18px;">
+          <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);margin-bottom:10px;">🗄 Archived tabs (${state.archivedTabs.length})</div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            ${state.archivedTabs.map((t,i) => `
+              <div class="liquid-glass" style="border-radius:16px;padding:11px 12px;display:flex;align-items:center;gap:6px;">
+                <div style="flex:1;min-width:0;">
+                  <div style="font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(t.title||t.url)}</div>
+                  <div style="font-size:11px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(t.url)}</div>
+                </div>
+                <button type="button" class="btn liquid-pill" style="padding:6px 12px;border-radius:99px;font-size:11.5px;color:var(--accent);flex-shrink:0;" onclick="bridge('restoreArchived',{index:${i}})">Restore</button>
+                <button type="button" class="btn liquid-pill" style="padding:6px 10px;border-radius:99px;font-size:11.5px;color:#FCA5A5;flex-shrink:0;" onclick="bridge('deleteArchived',{index:${i}})">✕</button>
+              </div>`).join('')}
+          </div>
+        </div>` : ''}
       </div>
     `;
   }
@@ -1932,6 +2014,27 @@
         </div>
 
         <div class="liquid-glass" style="border-radius:22px;padding:15px;display:flex;flex-direction:column;gap:12px;">
+          <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">Gestures</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div style="font-size:14px;font-weight:500;">Pinch to Summarize</div>
+              <div style="font-size:11.5px;color:var(--text-secondary);">Page par pinch-in = Spark summary + haptic</div>
+            </div>
+            <button type="button" class="btn toggle-track ${state.pinchSummarize?'on':''}" onclick="state.pinchSummarize=!state.pinchSummarize; bridge('setting',{key:'pinchSummarize',value:state.pinchSummarize}); render();"><span class="toggle-thumb"></span></button>
+          </div>
+          <div style="padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <div style="font-size:14px;font-weight:500;margin-bottom:4px;">Auto-archive tabs</div>
+            <div style="font-size:11.5px;color:var(--text-secondary);margin-bottom:8px;">Purane inactive tabs Archived section me chale jayenge — Restore kabhi bhi.</div>
+            <div style="display:flex;gap:6px;">${[['never','Never'],['24h','24 hours'],['7d','7 days']].map(([v,l])=>`<button type="button" class="btn liquid-pill" style="padding:7px 13px;border-radius:99px;font-size:12.5px;${state.autoArchive===v?'background:#F5F4F0;color:#000;font-weight:600;':''}" onclick="state.autoArchive='${v}'; bridge('setting',{key:'autoArchive',value:'${v}'}); render();">${l}</button>`).join('')}</div>
+          </div>
+          <div style="padding-top:10px;border-top:1px solid rgba(255,255,255,0.08);">
+            <div style="font-size:14px;font-weight:500;margin-bottom:8px;">Read Aloud voice</div>
+            <div style="display:flex;gap:6px;">${[['auto','Auto'],['hi','Hindi'],['en','English']].map(([v,l])=>`<button type="button" class="btn liquid-pill" style="padding:7px 13px;border-radius:99px;font-size:12.5px;${state.ttsLang===v?'background:#F5F4F0;color:#000;font-weight:600;':''}" onclick="state.ttsLang='${v}'; bridge('setting',{key:'ttsLang',value:'${v}'}); render();">${l}</button>`).join('')}</div>
+          </div>
+          <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="bridge('vaultOpen',{})">🔒 Private Vault</button>
+        </div>
+
+        <div class="liquid-glass" style="border-radius:22px;padding:15px;display:flex;flex-direction:column;gap:12px;">
           <div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);">API Keys &amp; Engine</div>
           <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.5;">Your own free keys, encrypted in this app only — never sent anywhere except their provider. AI failover: Groq → Gemini → OpenRouter → Pollinations (zero-key). Search snippets: Tavily / Serper / Exa, else DuckDuckGo.</div>
           ${[['groq','Groq (gsk_…)'],['gemini','Gemini (AIza…)'],['openrouter','OpenRouter (sk-or…)'],['tavily','Tavily search'],['serper','Serper search'],['exa','Exa search']].map(([id,label])=>`
@@ -1947,7 +2050,7 @@
           <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.45;">Default browser banne par Origin Island copied link par Sora ka “Open link” dikhayega.</div>
           <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,255,255,0.08);font-size:13.5px;" onclick="switchNavTab(2)">Downloads</button>
           <button type="button" class="btn" style="width:100%;padding:11px;border-radius:14px;background:rgba(255,80,80,0.14);color:#FCA5A5;font-size:13.5px;" onclick="bridge('clearData',{})">Clear browsing data</button>
-          <div style="font-size:11.5px;color:var(--text-secondary);text-align:center;">Sora Browser 3.2.0 · Core Engine</div>
+          <div style="font-size:11.5px;color:var(--text-secondary);text-align:center;">Sora Browser 3.3.0 · Agent · Vault · Read Aloud</div>
         </div>
       </div>
     `;
@@ -1971,14 +2074,19 @@
   #reader-view{position:fixed;inset:0;z-index:27;background:#000;color:#F5F4F0;overflow:auto;padding:22px 20px 40px;display:none}
   #reader-view.show{display:block}
   body.overlay-open #page-toolbar{display:none}
+  #read-bar{position:fixed;left:12px;right:12px;bottom:calc(230px + env(safe-area-inset-bottom,0px));z-index:25;border-radius:20px;padding:10px 12px;display:none;align-items:center;gap:6px}
+  #read-bar.show{display:flex}
+  #read-bar button{padding:7px 10px;border-radius:99px;font-size:12px;flex-shrink:0}
 </style>
 <div id="page-toolbar">
   <div style="display:flex;gap:6px">
     <button type="button" class="btn liquid-pill" id="tb-back" onclick="bridge('back',{})">‹</button>
     <button type="button" class="btn liquid-pill" id="tb-forward" onclick="bridge('forward',{})">›</button>
     <button type="button" class="btn liquid-pill" onclick="goHomeNative()">⌂</button>
-    <button type="button" class="btn liquid-pill" style="color:#FFD84D;font-weight:600" onclick="bridge('spark',{})">✦ Spark</button>
-    <button type="button" class="btn liquid-pill" onclick="bridge('askPage',{})">Ask Sora</button>
+    <button type="button" class="btn liquid-pill" style="color:#FFD84D;font-weight:600" onclick="openSparkSheet()">✦ Spark</button>
+    <button type="button" class="btn liquid-pill" onclick="bridge('askPage',{})">Ask</button>
+    <button type="button" class="btn liquid-pill" onclick="bridge('readAloud',{})" aria-label="Read Aloud">🔊</button>
+    <button type="button" class="btn liquid-pill" onclick="openTranslateSheet()" aria-label="Translate page">🌐</button>
   </div>
   <div style="display:flex;gap:6px">
     <button type="button" class="btn liquid-pill" onclick="bridge('reload',{})">↻</button>
@@ -1993,6 +2101,7 @@
   <button type="button" class="btn" onclick="closeFind()">✕</button>
 </div>
 <div id="reader-view"></div>
+<div id="read-bar" class="liquid-glass"></div>
 <script>
   // ---- Native sync API (called from Java) ----
   function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -2011,6 +2120,8 @@
     if(d.bookmarks){state.bookmarkFolders=d.bookmarks;}
     if(d.speedDial)state.speedDial=d.speedDial;
     if(d.downloads)state.downloads=d.downloads;
+    if(d.archivedTabs)state.archivedTabs=d.archivedTabs;
+    if(d.offlineLibrary)state.offlineLibrary=d.offlineLibrary;
     if(typeof d.adsBlocked==='number'){state.adsBlocked=d.adsBlocked;state.trackersBlocked=d.trackersBlocked||0;state.dataSavedMb=d.dataSavedMb||0;}
     if(d.settings){Object.assign(state,d.settings);
       document.documentElement.style.setProperty('--accent',state.accent);
@@ -2045,11 +2156,14 @@
     openBottomSheet('<div style="font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-secondary);margin-bottom:10px;">Choose quality / stream</div>'
       +'<div style="display:flex;flex-direction:column;gap:6px;">'
       +streams.map(function(st,i){
-        return '<button type="button" class="btn" style="width:100%;justify-content:space-between;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,0.06);font-size:13.5px;text-align:left;" onclick="closeBottomSheet();bridge(\'downloadChoice\',{url:'+JSON.stringify(st.url)+',title:'+JSON.stringify(st.title)+',quality:'+JSON.stringify(st.kind)+'})">'
+        var args='{url:'+JSON.stringify(st.url)+',title:'+JSON.stringify(st.title)+',quality:'+JSON.stringify(st.kind);
+        return '<div style="display:flex;gap:6px;align-items:stretch;">'
+        +'<button type="button" class="btn" style="flex:1;min-width:0;justify-content:space-between;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,0.06);font-size:13.5px;text-align:left;" onclick="closeBottomSheet();bridge(\'downloadChoice\','+args+'})">'
         +'<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px;">'+esc(st.title)+'</span>'
-        +'<span style="color:var(--accent);flex-shrink:0;">↓ '+esc(st.kind)+'</span></button>';
+        +'<span style="color:var(--accent);flex-shrink:0;">↓ '+esc(st.kind)+'</span></button>'
+        +'<button type="button" class="btn" style="padding:12px;border-radius:16px;background:rgba(255,216,77,0.16);color:#FFD84D;font-size:12.5px;flex-shrink:0;" onclick="closeBottomSheet();bridge(\'downloadChoice\','+args+',vault:true})">🔒 Vault</button></div>';
       }).join('')
-      +'</div><div style="font-size:11px;color:var(--text-secondary);margin-top:10px;">Saved to Downloads/Sora · progress in Origin Island</div>');
+      +'</div><div style="font-size:11px;color:var(--text-secondary);margin-top:10px;">Download = Downloads/Sora · 🔒 Vault = Private Vault (fingerprint/PIN) · progress in Origin Island</div>');
     overlaySync();
   };
   window.nativeBurn=function(){
@@ -2122,8 +2236,10 @@
     b.style.display='flex';
   };
   window.nativeReader=function(title,text){
+    readerText=text||'';
     const el=document.getElementById('reader-view');
     el.innerHTML='<button type="button" class="btn liquid-pill" style="padding:7px 14px;border-radius:99px;margin-bottom:18px" onclick="closeReader()">← Close reader</button>'
+      +'<button type="button" class="btn liquid-pill" style="padding:7px 14px;border-radius:99px;margin-left:8px" onclick="bridge(\'readAloud\',{text:readerText})">🔊 Read Aloud</button>'
       +'<div style="display:inline-flex;gap:6px;margin-left:8px"><button type="button" class="btn liquid-pill" style="padding:7px 12px;border-radius:99px" onclick="readerFont(-1)">A-</button><button type="button" class="btn liquid-pill" style="padding:7px 12px;border-radius:99px" onclick="readerFont(1)">A+</button></div>'
       +'<h1 class="serif" style="font-size:28px;line-height:1.25;margin-bottom:16px">'+esc(title)+'</h1>'
       +'<div id="reader-text" class="serif selectable" style="font-size:'+state.readerFontSize+'px;line-height:1.75;white-space:pre-wrap">'+esc(text)+'</div>';
@@ -2132,6 +2248,62 @@
   function closeReader(){document.getElementById('reader-view').classList.remove('show');state.readerMode=false;overlaySync();}
   function readerFont(d){state.readerFontSize=Math.max(13,Math.min(24,state.readerFontSize+d));const t=document.getElementById('reader-text');if(t)t.style.fontSize=state.readerFontSize+'px';}
   function closeFind(){document.getElementById('find-bar').classList.remove('show');state.findOpen=false;bridge('findClear',{});overlaySync();}
+  let readerText='';
+  window.nativeAgentCard=function(d){
+    const el=document.getElementById('ai-answer');
+    const sec=(t,body)=>body?'<div style="margin-top:12px"><div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#FFD84D;margin-bottom:6px">'+t+'</div>'+body+'</div>':'';
+    let h='<div style="display:flex;justify-content:space-between;align-items:center"><span style="color:#FFD84D;font-weight:600;font-size:13px">🤖 Agent — comparison card</span><button type="button" class="btn" onclick="closeAi()">✕</button></div>';
+    h+='<div style="font-size:12px;color:var(--text-secondary);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(d.title||d.url||'')+'</div>';
+    if(d.sensitive&&d.sensitive.length)h+='<div style="margin-top:10px;padding:10px 12px;border-radius:14px;background:rgba(255,80,80,0.14);color:#FCA5A5;font-size:12px">⚠ Page has '+esc(d.sensitive.join(', '))+' fields — Agent will never fill or submit those.</div>';
+    if(d.prices&&d.prices.length){
+      h+=sec('Prices (cheapest first)','<div style="display:flex;flex-direction:column;gap:5px">'+d.prices.slice(0,12).map((pr,i)=>'<div style="display:flex;justify-content:space-between;gap:8px;background:rgba(0,0,0,0.35);border-radius:12px;padding:8px 10px;font-size:12.5px"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(i===0?'🏆 ':'')+esc(pr.context||pr.text)+'</span><b style="color:'+(i===0?'#34D399':'#fff')+';flex-shrink:0">'+esc(pr.text)+'</b></div>').join('')+'</div>'
+      +'<div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="btn liquid-pill" style="padding:8px 13px;border-radius:99px;font-size:12px;color:#34D399" onclick="bridge(\'agentCommand\',{cmd:\'cheapest\'})">Highlight cheapest</button>'
+      +'<button type="button" class="btn liquid-pill" style="padding:8px 13px;border-radius:99px;font-size:12px" onclick="bridge(\'agentGate\',{type:\'click\',id:'+JSON.stringify(d.prices[0].id)+',label:'+JSON.stringify('Cheapest: '+d.prices[0].text)+'})">Click cheapest…</button></div>');
+    }
+    if(d.specs&&d.specs.length)h+=sec('Specs','<div style="display:flex;flex-direction:column;gap:4px;font-size:12.5px">'+d.specs.slice(0,20).map(sp=>'<div style="display:flex;justify-content:space-between;gap:10px"><span style="color:var(--text-secondary)">'+esc(sp.k)+'</span><span style="text-align:right">'+esc(sp.v)+'</span></div>').join('')+'</div>');
+    if(d.tables&&d.tables.length)h+=sec('Tables',d.tables.map(tb=>'<div style="overflow-x:auto;margin-bottom:8px">'+(tb.caption?'<div style="font-size:12px;margin-bottom:4px">'+esc(tb.caption)+'</div>':'')+'<table style="border-collapse:collapse;font-size:12px">'+tb.rows.map(r=>'<tr>'+r.map(c=>'<td style="border:1px solid rgba(255,255,255,0.16);padding:5px 8px">'+esc(c)+'</td>').join('')+'</tr>').join('')+'</table></div>').join(''));
+    if((d.emails&&d.emails.length)||(d.phones&&d.phones.length))h+=sec('Contacts','<div style="font-size:12.5px;line-height:1.7">'+(d.emails||[]).map(esc).join('<br>')+((d.emails&&d.emails.length&&d.phones&&d.phones.length)?'<br>':'')+(d.phones||[]).map(esc).join('<br>')+'</div>');
+    if(d.dates&&d.dates.length)h+=sec('Dates','<div style="display:flex;flex-wrap:wrap;gap:5px">'+d.dates.map(x=>'<span class="liquid-pill" style="padding:4px 10px;border-radius:99px;font-size:11.5px">'+esc(x)+'</span>').join('')+'</div><button type="button" class="btn liquid-pill" style="margin-top:8px;padding:8px 13px;border-radius:99px;font-size:12px" onclick="bridge(\'agentCommand\',{cmd:\'highlight dates\'})">Highlight on page</button>');
+    if(d.links&&d.links.length)h+=sec('Links','<div style="display:flex;flex-direction:column;gap:5px">'+d.links.slice(0,15).map(l=>'<button type="button" class="btn" style="justify-content:space-between;padding:9px 11px;border-radius:12px;background:rgba(255,255,255,0.06);font-size:12.5px;text-align:left" onclick="bridge(\'agentGate\',{type:\'nav\',href:'+JSON.stringify(l.href)+',label:'+JSON.stringify(l.text)+'})"><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:8px">'+esc(l.text)+'</span><span style="color:var(--accent);flex-shrink:0">Open…</span></button>').join('')+'</div>');
+    if(d.actions&&d.actions.length)h+=sec('Page actions (confirmation first)','<div style="display:flex;flex-wrap:wrap;gap:6px">'+d.actions.map(act=>'<button type="button" class="btn liquid-pill" style="padding:8px 13px;border-radius:99px;font-size:12px" onclick="bridge(\'agentGate\',{type:\''+(act.submit?'submit':'click')+'\',id:'+JSON.stringify(act.id)+',label:'+JSON.stringify(act.text)+'})">'+esc(act.text)+(act.submit?' ⏎':'')+'…</button>').join('')+'</div>');
+    if(d.hasReviews)h+='<button type="button" class="btn liquid-pill" style="margin-top:12px;padding:9px 14px;border-radius:99px;font-size:12.5px" onclick="bridge(\'agentCommand\',{cmd:\'scroll to reviews\'})">⭐ Scroll to reviews</button>';
+    if(!d.prices?.length&&!d.specs?.length&&!d.tables?.length&&!d.links?.length)h+='<div style="margin-top:10px;font-size:13px">No prices, specs, tables or links found on this page.</div>';
+    el.innerHTML=h; el.classList.add('show'); overlaySync();
+  };
+  window.nativeVault=function(files){
+    state.vaultOpen=true;
+    const icons={video:'🎬',photo:'🖼',audio:'🎵',text:'📄',file:'📦'};
+    openBottomSheet('<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><span style="font-size:13px;font-weight:700">🔒 Private Vault</span><button type="button" class="btn liquid-pill" style="padding:6px 12px;border-radius:99px;font-size:11.5px" onclick="closeVaultSheet();bridge(\'vaultLock\',{})">Lock</button></div>'
+      +(files.length?'<div style="display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto">'+files.map(f=>'<div style="display:flex;align-items:center;gap:6px;background:rgba(0,0,0,0.35);border-radius:14px;padding:10px 12px"><button type="button" class="btn" style="flex:1;min-width:0;justify-content:flex-start;gap:8px;text-align:left;padding:0" onclick="bridge(\'vaultFile\',{name:'+JSON.stringify(f.name)+',action:\'open\'})"><span>'+(icons[f.kind]||'📦')+'</span><span style="min-width:0"><span style="display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(f.name)+'</span><span style="display:block;font-size:11px;color:var(--text-secondary)">'+(f.size/1048576).toFixed(1)+' MB · tap to open in Sora</span></span></button>'
+      +'<button type="button" class="btn liquid-pill" style="padding:6px 10px;border-radius:99px;font-size:11px;flex-shrink:0" onclick="bridge(\'vaultFile\',{name:'+JSON.stringify(f.name)+',action:\'moveOut\'})">Move out</button>'
+      +'<button type="button" class="btn liquid-pill" style="padding:6px 10px;border-radius:99px;font-size:11px;color:#FCA5A5;flex-shrink:0" onclick="bridge(\'vaultFile\',{name:'+JSON.stringify(f.name)+',action:\'delete\'})">✕</button></div>').join('')+'</div>'
+      :'<div style="font-size:12.5px;color:var(--text-secondary);line-height:1.6">Vault empty hai. Video download karte time quality picker me 🔒 Vault choose karo, ya Downloads/Bookmarks se Move to Vault karo.</div>')
+      +'<div style="font-size:11px;color:var(--text-secondary);margin-top:10px">Files Sora ke andar hi rehti hain — gallery/downloads me nahi dikhti. App band/minimize = auto-lock.</div>');
+    overlaySync();
+  };
+  function closeVaultSheet(){ if(state.vaultOpen){state.vaultOpen=false; closeBottomSheet();} }
+  window.nativeReadAloud=function(o){
+    const el=document.getElementById('read-bar');
+    el.innerHTML='<button type="button" class="btn" style="background:#F5F4F0;color:#000;font-weight:700;width:38px;height:38px;border-radius:99px;padding:0" onclick="bridge(\'readAloudControl\',{action:\''+(o.playing?'pause':'play')+'\'})">'+(o.playing?'❚❚':'▶')+'</button>'
+      +'<div style="flex:1;min-width:0"><div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">🔊 '+esc(o.title||'Read Aloud')+'</div><div style="font-size:10.5px;color:var(--text-secondary)">Paragraph '+o.index+'/'+o.total+'</div></div>'
+      +[1,1.25,1.5,2].map(v=>'<button type="button" class="btn '+(Number(o.speed)===v?'':'liquid-pill')+'" style="padding:6px 8px;'+(Number(o.speed)===v?'background:#FFD84D;color:#000;font-weight:700;':'')+'" onclick="bridge(\'readAloudSpeed\',{speed:'+v+'})">'+v+'×</button>').join('')
+      +'<button type="button" class="btn liquid-pill" onclick="bridge(\'readAloudControl\',{action:\'prev\'})">⏮</button>'
+      +'<button type="button" class="btn liquid-pill" onclick="bridge(\'readAloudControl\',{action:\'next\'})">⏭</button>'
+      +'<button type="button" class="btn liquid-pill" onclick="bridge(\'readAloudControl\',{action:\'stop\'})">✕</button>';
+    el.classList.add('show');
+  };
+  window.nativeReadAloudClose=function(){document.getElementById('read-bar').classList.remove('show');};
+  window.nativeOfflineOpen=function(title,html,text){
+    readerText=text||'';
+    const el=document.getElementById('reader-view');
+    el.innerHTML='<button type="button" class="btn liquid-pill" style="padding:7px 14px;border-radius:99px;margin-bottom:14px" onclick="closeReader()">← Offline Library</button>'
+      +'<button type="button" class="btn liquid-pill" style="padding:7px 14px;border-radius:99px;margin-left:8px" onclick="bridge(\'readAloud\',{text:readerText})">🔊 Read Aloud</button>'
+      +'<h1 class="serif" style="font-size:26px;line-height:1.25;margin-bottom:6px">'+esc(title)+'</h1>'
+      +'<div style="font-size:11px;color:var(--text-secondary);margin-bottom:14px">⬇ Offline copy — internet ke bina khula hai</div>'
+      +(html?'<iframe sandbox="" style="width:100%;height:72vh;border:0;border-radius:16px;background:#fff" srcdoc="'+esc(html)+'"></iframe>'
+            :'<div class="serif selectable" style="font-size:16px;line-height:1.75;white-space:pre-wrap">'+esc(text)+'</div>');
+    el.classList.add('show'); overlaySync();
+  };
   function goHomeNative(){bridge('goHome',{});}
   // Swipe on composer/dock switches tabs; swipe up opens tabs
   (function(){
