@@ -1510,12 +1510,25 @@ class DropFeatures {
     }
 
     void registerBattery() {
-        batteryReceiver = new android.content.BroadcastReceiver() {
-            @Override public void onReceive(Context c, Intent i) { checkBattery(i); }
-        };
-        Intent sticky = a.registerReceiver(batteryReceiver,
-            new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        if (sticky != null) checkBattery(sticky);
+        try {
+            batteryReceiver = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    try { checkBattery(i); } catch (Throwable ignored) {}
+                }
+            };
+            IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+            Intent sticky;
+            if (Build.VERSION.SDK_INT >= 33) {
+                sticky = a.registerReceiver(batteryReceiver, filter,
+                    Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                sticky = a.registerReceiver(batteryReceiver, filter);
+            }
+            if (sticky != null) checkBattery(sticky);
+        } catch (Throwable ignored) {
+            // Battery saver is optional; never crash launch for it.
+            batteryReceiver = null;
+        }
     }
 
     /** Re-read sticky battery state without re-registering the receiver. */
